@@ -602,17 +602,19 @@ export async function getShopifyDeliveryOptions(
   if (!current.cart) throw new Error("Your bag expired. Add your snacks again to continue.");
 
   const selected = current.cart.delivery.addresses.find((item) => item.selected) || current.cart.delivery.addresses[0];
+  const { province, provinceCode, ...addressFields } = address;
+  const cartDeliveryAddress = { ...addressFields, provinceCode: provinceCode || province };
   if (selected) {
     const update = await storefrontQuery<{ cartDeliveryAddressesUpdate: { userErrors: Array<{ message: string }> } }>(
       `mutation BeejUpdateCartDeliveryAddress($cartId: ID!, $addresses: [CartSelectableAddressUpdateInput!]!) { cartDeliveryAddressesUpdate(cartId: $cartId, addresses: $addresses) { userErrors { message } } }`,
-      { cartId: safeId, addresses: [{ id: selected.id, address: { deliveryAddress: address }, selected: true, oneTimeUse: true }] },
+      { cartId: safeId, addresses: [{ id: selected.id, address: { deliveryAddress: cartDeliveryAddress }, selected: true, oneTimeUse: true }] },
       buyerIp,
     );
     throwDeliveryErrors(update.cartDeliveryAddressesUpdate.userErrors, "Shopify could not validate this delivery address.");
   } else {
     const add = await storefrontQuery<{ cartDeliveryAddressesAdd: { userErrors: Array<{ message: string }> } }>(
       `mutation BeejAddCartDeliveryAddress($cartId: ID!, $addresses: [CartSelectableAddressInput!]!) { cartDeliveryAddressesAdd(cartId: $cartId, addresses: $addresses) { userErrors { message } } }`,
-      { cartId: safeId, addresses: [{ address: { deliveryAddress: address }, selected: true, oneTimeUse: true }] },
+      { cartId: safeId, addresses: [{ address: { deliveryAddress: cartDeliveryAddress }, selected: true, oneTimeUse: true }] },
       buyerIp,
     );
     throwDeliveryErrors(add.cartDeliveryAddressesAdd.userErrors, "Shopify could not validate this delivery address.");

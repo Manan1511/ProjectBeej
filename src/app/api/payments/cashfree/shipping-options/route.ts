@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readStoredBuyNowCartId, readStoredCartId } from "@/lib/cart-cookie";
 import { cashfreeCheckoutConfigured } from "@/lib/cashfree-core";
-import { cashfreeShippingOptionsSchema, checkoutPublicError, checkoutRequestIsSameOrigin, readBoundedCheckoutJson } from "@/lib/cashfree-checkout-handler";
+import { cashfreeShippingOptionsSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson } from "@/lib/cashfree-checkout-handler";
 import { getShopifyCart, getShopifyDeliveryOptions, selectShopifyDeliveryOptions, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import { requestBuyerIp } from "@/lib/request-ip";
 
@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
     const body = await readBoundedCheckoutJson(request);
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);
     const parsed = cashfreeShippingOptionsSchema.safeParse(body.value);
-    if (!parsed.success) return json({ error: parsed.error.issues[0]?.message || "Check your delivery details." }, 400);
+    if (!parsed.success) return json(checkoutValidationErrors(parsed.error.issues), 400);
     const { source, buyer, address, deliverySelections } = parsed.data;
     const cartId = source === "buy-now" ? await readStoredBuyNowCartId() : await readStoredCartId();
     if (!cartId) return json({ error: "Your bag is empty. Add your snacks again to continue." }, 409);

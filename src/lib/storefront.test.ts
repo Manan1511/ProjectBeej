@@ -16,6 +16,7 @@ import {
   getShopifyCart,
   getShopifyCartCount,
   getShopifyCartSnapshot,
+  getShopifyDeliveryOptions,
   getSiteSettings,
   removeShopifyCartLines,
   updateShopifyCartLines,
@@ -93,6 +94,43 @@ describe("Shopify cart response mapping", () => {
     expect(getStorefrontMode()).toBe("preview");
     vi.stubEnv("SHOPIFY_MODE", "live");
     expect(getStorefrontMode()).toBe("live");
+  });
+
+  it("sends Shopify's provinceCode field when adding a cart delivery address", async () => {
+    const responses = [
+      { data: { cart: { delivery: { addresses: [] } } } },
+      { data: { cartDeliveryAddressesAdd: { userErrors: [] } } },
+      { data: { cart: {
+        id: "gid://shopify/Cart/example",
+        totalQuantity: 1,
+        cost: {
+          subtotalAmount: { amount: "149.00", currencyCode: "INR" },
+          totalAmount: { amount: "199.00", currencyCode: "INR" },
+        },
+        deliveryGroups: { nodes: [{ id: "delivery-group-1", deliveryOptions: [{ handle: "standard", title: "Standard", description: null, estimatedCost: { amount: "50.00", currencyCode: "INR" } }] }] },
+      } } },
+    ];
+    let responseIndex = 0;
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+      async () => new Response(JSON.stringify(responses[responseIndex++]), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getShopifyDeliveryOptions("gid://shopify/Cart/example?key=private", {
+      firstName: "Cashfree",
+      lastName: "Sandbox",
+      address1: "1 Test Lane",
+      address2: "",
+      city: "Surat",
+      province: "Gujarat",
+      countryCode: "IN",
+      zip: "395007",
+      phone: "+919999999999",
+    });
+
+    const addRequest = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as { variables: { addresses: Array<{ address: { deliveryAddress: Record<string, unknown> } }> } };
+    expect(addRequest.variables.addresses[0]?.address.deliveryAddress).toMatchObject({ provinceCode: "Gujarat" });
+    expect(addRequest.variables.addresses[0]?.address.deliveryAddress).not.toHaveProperty("province");
   });
 
   it("sends the public Storefront token with Shopify's required header and marks catalog products live", async () => {

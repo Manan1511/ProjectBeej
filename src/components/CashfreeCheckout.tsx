@@ -2,6 +2,7 @@
 
 import Script from "next/script";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import type { CashfreeCheckoutSource } from "@/lib/cashfree-core";
 
@@ -11,11 +12,76 @@ type DeliverySelection = { deliveryGroupId: string; deliveryOptionHandle: string
 type Buyer = { firstName: string; lastName: string; email: string; phone: string };
 type Address = { address1: string; address2: string; city: string; province: string; zip: string };
 type Quote = { amount: string; currencyCode: string };
+type CheckoutField = keyof Buyer | keyof Address;
+type FieldErrors = Partial<Record<CheckoutField, string>>;
+
+const checkoutFieldOrder: CheckoutField[] = ["firstName", "lastName", "email", "phone", "address1", "address2", "city", "province", "zip"];
+const checkoutDetailsError = "Check the highlighted details and try again.";
+
+function validateField(field: CheckoutField, buyer: Buyer, address: Address): string | undefined {
+  switch (field) {
+    case "firstName":
+      if (!buyer.firstName.trim()) return "Enter your first name.";
+      if (buyer.firstName.trim().length > 80) return "First name must be 80 characters or fewer.";
+      return undefined;
+    case "lastName":
+      if (!buyer.lastName.trim()) return "Enter your last name.";
+      if (buyer.lastName.trim().length > 80) return "Last name must be 80 characters or fewer.";
+      return undefined;
+    case "email":
+      if (!buyer.email.trim()) return "Enter your email address.";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyer.email.trim())) return "Enter a valid email address.";
+      if (buyer.email.trim().length > 254) return "Email must be 254 characters or fewer.";
+      return undefined;
+    case "phone": {
+      const digits = buyer.phone.replace(/[^\d]/g, "");
+      const national = digits.startsWith("91") && digits.length === 12 ? digits.slice(2) : digits;
+      if (!/^[6-9]\d{9}$/.test(national)) return "Enter a valid 10-digit Indian mobile number.";
+      return undefined;
+    }
+    case "address1":
+      if (address.address1.trim().length < 4) return "Enter your street address (at least 4 characters).";
+      if (address.address1.trim().length > 200) return "Address must be 200 characters or fewer.";
+      return undefined;
+    case "address2":
+      if (address.address2.trim().length > 200) return "Address must be 200 characters or fewer.";
+      return undefined;
+    case "city":
+      if (address.city.trim().length < 2) return "Enter your city.";
+      if (address.city.trim().length > 100) return "City must be 100 characters or fewer.";
+      return undefined;
+    case "province":
+      if (address.province.trim().length < 2) return "Enter your state or region.";
+      if (address.province.trim().length > 100) return "State or region must be 100 characters or fewer.";
+      return undefined;
+    case "zip":
+      if (!/^\d{6}$/.test(address.zip.trim())) return "Enter a valid six-digit PIN code.";
+      return undefined;
+  }
+}
+
+function validateCheckout(buyer: Buyer, address: Address): FieldErrors {
+  return Object.fromEntries(checkoutFieldOrder.flatMap((field) => {
+    const error = validateField(field, buyer, address);
+    return error ? [[field, error]] : [];
+  })) as FieldErrors;
+}
+
+class CheckoutApiError extends Error {
+  constructor(message: string, readonly fieldErrors: FieldErrors = {}) {
+    super(message);
+    this.name = "CheckoutApiError";
+  }
+}
 
 declare global {
   interface Window {
     Cashfree?: (options: { mode: "sandbox" }) => {
-      checkout: (options: { paymentSessionId: string; redirectTarget: "_self" }) => Promise<{ error?: { message?: string } } | void>;
+      checkout: (options: { paymentSessionId: string; redirectTarget: "_modal" }) => Promise<{
+        error?: { message?: string };
+        redirect?: boolean;
+        paymentDetails?: { paymentMessage?: string };
+      } | void>;
     };
   }
 }
@@ -23,19 +89,37 @@ declare global {
 const money = (amount: string) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(amount));
 
 async function postJson(url: string, body: unknown) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-    credentials: "same-origin",
-  });
-  const data = await response.json() as Record<string, unknown>;
-  if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Checkout could not be prepared.");
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new CheckoutApiError("We couldn't reach checkout. Check your connection and try again.");
+  }
+
+  const payload: unknown = await response.json().catch(() => null);
+  const data = payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
+  if (!response.ok) {
+    const rawFieldErrors = data.fieldErrors && typeof data.fieldErrors === "object" && !Array.isArray(data.fieldErrors)
+      ? data.fieldErrors as Record<string, unknown>
+      : {};
+    const fieldErrors = Object.fromEntries(Object.entries(rawFieldErrors).filter(([field, message]) =>
+      checkoutFieldOrder.includes(field as CheckoutField) && typeof message === "string")) as FieldErrors;
+    const fallback = response.status >= 500
+      ? "Checkout is temporarily unavailable. Please try again shortly."
+      : "Checkout could not be prepared. Check your details and try again.";
+    throw new CheckoutApiError(typeof data.error === "string" ? data.error : fallback, fieldErrors);
+  }
   return data;
 }
 
 export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source: CashfreeCheckoutSource }) {
+  const router = useRouter();
   const [sdkReady, setSdkReady] = useState(false);
   const [buyer, setBuyer] = useState<Buyer>({ firstName: "", lastName: "", email: "", phone: "" });
   const [address, setAddress] = useState<Address>({ address1: "", address2: "", city: "", province: "", zip: "" });
@@ -44,11 +128,56 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const attemptId = useRef<string | null>(null);
   const selectedCount = useMemo(() => selections.filter((item) => item.deliveryOptionHandle).length, [selections]);
 
+  function setFieldError(field: CheckoutField, error: string | undefined) {
+    setFieldErrors((current) => {
+      if (!error && !current[field]) return current;
+      if (error && current[field] === error) return current;
+      const next = { ...current };
+      if (error) next[field] = error;
+      else delete next[field];
+      return next;
+    });
+  }
+
+  function focusFirstError(errors: FieldErrors) {
+    const field = checkoutFieldOrder.find((item) => errors[item]);
+    if (field) document.getElementById(`cashfree-${field}`)?.focus();
+  }
+
+  function showRequestError(error: unknown, fallback: string) {
+    if (error instanceof CheckoutApiError && Object.keys(error.fieldErrors).length) {
+      setFieldErrors(error.fieldErrors);
+      setMessage(checkoutDetailsError);
+      focusFirstError(error.fieldErrors);
+      return;
+    }
+    setMessage(error instanceof Error ? error.message : fallback);
+  }
+
+  function validateOnBlur(field: CheckoutField) {
+    setFieldError(field, validateField(field, buyer, address));
+  }
+
+  function clearFieldErrorSummary() {
+    setMessage((current) => current === checkoutDetailsError ? "" : current);
+  }
+
   function updateBuyer(key: keyof Buyer, value: string) {
-    setBuyer((current) => ({ ...current, [key]: value }));
+    const nextBuyer = { ...buyer, [key]: value };
+    setBuyer(nextBuyer);
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      const error = validateField(key, nextBuyer, address);
+      if (error) next[key] = error;
+      else delete next[key];
+      return next;
+    });
+    clearFieldErrorSummary();
     attemptId.current = null;
     setQuote(null);
     setGroups([]);
@@ -56,7 +185,17 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
   }
 
   function updateAddress(key: keyof Address, value: string) {
-    setAddress((current) => ({ ...current, [key]: value }));
+    const nextAddress = { ...address, [key]: value };
+    setAddress(nextAddress);
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      const error = validateField(key, buyer, nextAddress);
+      if (error) next[key] = error;
+      else delete next[key];
+      return next;
+    });
+    clearFieldErrorSummary();
     attemptId.current = null;
     setQuote(null);
     setGroups([]);
@@ -75,9 +214,16 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
   async function getDeliveryOptions(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     attemptId.current = null;
-    setBusy(true);
     setMessage("");
     setQuote(null);
+    const errors = validateCheckout(buyer, address);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) {
+      setMessage(checkoutDetailsError);
+      focusFirstError(errors);
+      return;
+    }
+    setBusy(true);
     try {
       const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody()) as { groups?: DeliveryGroup[] };
       const nextGroups = result.groups || [];
@@ -89,7 +235,7 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
       if (selected.total?.currencyCode === "INR") setQuote(selected.total);
       else throw new Error("Shopify could not calculate a delivery total.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Delivery options could not be loaded.");
+      showRequestError(error, "Delivery options could not be loaded. Check your details and try again.");
     } finally {
       setBusy(false);
     }
@@ -109,7 +255,7 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
       if (!selected.total || selected.total.currencyCode !== "INR") throw new Error("Shopify could not calculate a delivery total.");
       setQuote(selected.total);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The delivery total could not be updated.");
+      showRequestError(error, "The delivery total could not be updated. Try again.");
     } finally {
       setBusy(false);
     }
@@ -127,10 +273,16 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
       }) as { orderId?: string; paymentSessionId?: string; mode?: string };
       if (result.mode !== "sandbox" || !result.orderId || !result.paymentSessionId) throw new Error("Cashfree did not return a valid sandbox payment session.");
       const cashfree = window.Cashfree({ mode: "sandbox" });
-      const checkoutResult = await cashfree.checkout({ paymentSessionId: result.paymentSessionId, redirectTarget: "_self" });
+      const checkoutResult = await cashfree.checkout({ paymentSessionId: result.paymentSessionId, redirectTarget: "_modal" });
       if (checkoutResult?.error) throw new Error(checkoutResult.error.message || "Cashfree could not open checkout.");
+      if (checkoutResult?.paymentDetails) {
+        router.replace(`/checkout/result?order_id=${encodeURIComponent(result.orderId)}`);
+        return;
+      }
+      if (checkoutResult?.redirect) return;
+      throw new Error("Cashfree checkout closed before payment was confirmed. You can try again.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Cashfree checkout could not be opened.");
+      showRequestError(error, "Cashfree checkout could not be opened. Try again.");
       setBusy(false);
     }
   }
@@ -143,18 +295,18 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
       <section className="cashfree-checkout-card">
         <div className="cashfree-sandbox-label">CASHFREE SANDBOX TEST</div>
         <p className="checkout-note">This test checkout will not collect a real payment. Any completed payment creates a Shopify test order and does not reserve inventory.</p>
-        <form className="cashfree-checkout-form" onSubmit={getDeliveryOptions}>
+        <form className="cashfree-checkout-form" onSubmit={getDeliveryOptions} noValidate>
           <h2>Contact and delivery</h2>
           <div className="cashfree-form-grid">
-            <label>First name<input required autoComplete="given-name" maxLength={80} value={buyer.firstName} onChange={(event) => updateBuyer("firstName", event.target.value)} /></label>
-            <label>Last name<input required autoComplete="family-name" maxLength={80} value={buyer.lastName} onChange={(event) => updateBuyer("lastName", event.target.value)} /></label>
-            <label>Email<input required type="email" autoComplete="email" maxLength={254} value={buyer.email} onChange={(event) => updateBuyer("email", event.target.value)} /></label>
-            <label>Mobile number<input required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={18} placeholder="10-digit mobile number" value={buyer.phone} onChange={(event) => updateBuyer("phone", event.target.value)} /></label>
-            <label className="cashfree-form-wide">Address line 1<input required autoComplete="address-line1" maxLength={200} value={address.address1} onChange={(event) => updateAddress("address1", event.target.value)} /></label>
-            <label className="cashfree-form-wide">Address line 2 <span>(optional)</span><input autoComplete="address-line2" maxLength={200} value={address.address2} onChange={(event) => updateAddress("address2", event.target.value)} /></label>
-            <label>City<input required autoComplete="address-level2" maxLength={100} value={address.city} onChange={(event) => updateAddress("city", event.target.value)} /></label>
-            <label>State<input required autoComplete="address-level1" maxLength={100} value={address.province} onChange={(event) => updateAddress("province", event.target.value)} /></label>
-            <label>PIN code<input required inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" value={address.zip} onChange={(event) => updateAddress("zip", event.target.value)} /></label>
+            <label>First name<input id="cashfree-firstName" name="firstName" required autoComplete="given-name" maxLength={80} aria-invalid={Boolean(fieldErrors.firstName)} aria-describedby={fieldErrors.firstName ? "cashfree-firstName-error" : undefined} onBlur={() => validateOnBlur("firstName")} value={buyer.firstName} onChange={(event) => updateBuyer("firstName", event.target.value)} />{fieldErrors.firstName ? <small className="cashfree-field-error" id="cashfree-firstName-error">{fieldErrors.firstName}</small> : null}</label>
+            <label>Last name<input id="cashfree-lastName" name="lastName" required autoComplete="family-name" maxLength={80} aria-invalid={Boolean(fieldErrors.lastName)} aria-describedby={fieldErrors.lastName ? "cashfree-lastName-error" : undefined} onBlur={() => validateOnBlur("lastName")} value={buyer.lastName} onChange={(event) => updateBuyer("lastName", event.target.value)} />{fieldErrors.lastName ? <small className="cashfree-field-error" id="cashfree-lastName-error">{fieldErrors.lastName}</small> : null}</label>
+            <label>Email<input id="cashfree-email" name="email" required type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "cashfree-email-error" : undefined} onBlur={() => validateOnBlur("email")} value={buyer.email} onChange={(event) => updateBuyer("email", event.target.value)} />{fieldErrors.email ? <small className="cashfree-field-error" id="cashfree-email-error">{fieldErrors.email}</small> : null}</label>
+            <label>Mobile number<input id="cashfree-phone" name="phone" required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={18} placeholder="10-digit mobile number" aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "cashfree-phone-error" : undefined} onBlur={() => validateOnBlur("phone")} value={buyer.phone} onChange={(event) => updateBuyer("phone", event.target.value)} />{fieldErrors.phone ? <small className="cashfree-field-error" id="cashfree-phone-error">{fieldErrors.phone}</small> : null}</label>
+            <label className="cashfree-form-wide">Address line 1<input id="cashfree-address1" name="address1" required autoComplete="address-line1" maxLength={200} aria-invalid={Boolean(fieldErrors.address1)} aria-describedby={fieldErrors.address1 ? "cashfree-address1-error" : undefined} onBlur={() => validateOnBlur("address1")} value={address.address1} onChange={(event) => updateAddress("address1", event.target.value)} />{fieldErrors.address1 ? <small className="cashfree-field-error" id="cashfree-address1-error">{fieldErrors.address1}</small> : null}</label>
+            <label className="cashfree-form-wide">Address line 2 <span>(optional)</span><input id="cashfree-address2" name="address2" autoComplete="address-line2" maxLength={200} aria-invalid={Boolean(fieldErrors.address2)} aria-describedby={fieldErrors.address2 ? "cashfree-address2-error" : undefined} onBlur={() => validateOnBlur("address2")} value={address.address2} onChange={(event) => updateAddress("address2", event.target.value)} />{fieldErrors.address2 ? <small className="cashfree-field-error" id="cashfree-address2-error">{fieldErrors.address2}</small> : null}</label>
+            <label>City<input id="cashfree-city" name="city" required autoComplete="address-level2" maxLength={100} aria-invalid={Boolean(fieldErrors.city)} aria-describedby={fieldErrors.city ? "cashfree-city-error" : undefined} onBlur={() => validateOnBlur("city")} value={address.city} onChange={(event) => updateAddress("city", event.target.value)} />{fieldErrors.city ? <small className="cashfree-field-error" id="cashfree-city-error">{fieldErrors.city}</small> : null}</label>
+            <label>State<input id="cashfree-province" name="province" required autoComplete="address-level1" maxLength={100} aria-invalid={Boolean(fieldErrors.province)} aria-describedby={fieldErrors.province ? "cashfree-province-error" : undefined} onBlur={() => validateOnBlur("province")} value={address.province} onChange={(event) => updateAddress("province", event.target.value)} />{fieldErrors.province ? <small className="cashfree-field-error" id="cashfree-province-error">{fieldErrors.province}</small> : null}</label>
+            <label>PIN code<input id="cashfree-zip" name="zip" required inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" aria-invalid={Boolean(fieldErrors.zip)} aria-describedby={fieldErrors.zip ? "cashfree-zip-error" : undefined} onBlur={() => validateOnBlur("zip")} value={address.zip} onChange={(event) => updateAddress("zip", event.target.value)} />{fieldErrors.zip ? <small className="cashfree-field-error" id="cashfree-zip-error">{fieldErrors.zip}</small> : null}</label>
           </div>
           <button className="button button-outline" type="submit" disabled={busy}>{busy ? "Checking delivery…" : "CHECK DELIVERY OPTIONS"}</button>
         </form>
@@ -168,7 +320,7 @@ export function CashfreeCheckout({ enabled, source }: { enabled: boolean; source
           {quote ? <div className="cashfree-total-row"><span>Shopify calculated total</span><strong>{money(quote.amount)}</strong></div> : null}
           <button className="button button-sage" type="button" onClick={pay} disabled={busy || !quote || !sdkReady}>{busy ? "Preparing payment…" : sdkReady ? "PAY WITH CASHFREE SANDBOX" : "LOADING SECURE CHECKOUT…"}</button>
         </div> : null}
-        <p className="form-message" role="alert">{message}</p>
+        {message ? <p className="form-message" role="alert" aria-live="assertive">{message}</p> : null}
         <Link href={source === "buy-now" ? "/shop" : "/cart"} className="text-link">← Return to {source === "buy-now" ? "shop" : "bag"}</Link>
       </section>
     </>

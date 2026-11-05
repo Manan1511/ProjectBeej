@@ -52,7 +52,7 @@ export function SiteFooter({ settings: fallback = {}, preview = false }: { setti
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} Project Beej Foods Pvt. Ltd. · Product of India</span>
+          <span>© {new Date().getFullYear()} Project Beej Foods Pvt. Ltd. · Product of India<small className="footer-seller-disclosure">Sold by PROJECT BEEJ AGRO FOODS LLP</small></span>
           <div className="footer-legal-links" aria-label="Legal and privacy links">
             <Link href="/policies/privacy">Privacy</Link>
             <Link href="/policies/refund">Refunds</Link>

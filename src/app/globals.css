@@ -1380,6 +1380,7 @@ a { transition: color .18s ease; }
 .artifact-footer .footer-bottom { align-items: center; width: min(100%, 1470px); padding-top: 21px; font-size: 14px; }
 .footer-legal-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 17px; font-size: 12px; }
 .footer-legal-links a, .footer-legal-links button { padding: 0; border: 0; background: transparent; color: #a9ae94; font: inherit; text-decoration: none; cursor: pointer; }
+.footer-seller-disclosure { display: block; margin-top: 5px; color: #a9ae94; font-family: var(--font-outfit), Arial, sans-serif; font-size: 12px; font-weight: 400; line-height: 1.4; }
 .footer-legal-links a:hover, .footer-legal-links button:hover { color: var(--sage); }
 
 @media (max-width: 980px) {
@@ -1624,6 +1625,9 @@ a { transition: color .18s ease; }
 .cashfree-form-wide { grid-column: 1 / -1; }
 .cashfree-form-grid input, .cashfree-delivery-options select { width: 100%; min-width: 0; min-height: 48px; padding: 11px 13px; border: 1px solid #c9c4b3; border-radius: 11px; background: #fffefa; color: var(--olive-deep); font-size: 15px; }
 .cashfree-form-grid input:focus, .cashfree-delivery-options select:focus { border-color: var(--sage-dark); outline: 3px solid rgb(196 209 155 / 30%); }
+.cashfree-form-grid input[aria-invalid="true"] { border-color: #a13f2b; }
+.cashfree-form-grid input[aria-invalid="true"]:focus { outline-color: rgb(161 63 43 / 18%); }
+.cashfree-field-error { color: #a13f2b; font-size: 12px; font-weight: 500; line-height: 1.4; }
 .cashfree-checkout-form > .button { justify-self: start; min-height: 48px; }
 .cashfree-delivery-options { display: grid; gap: 15px; padding-top: 20px; border-top: 1px solid var(--line); }
 .cashfree-delivery-options > label small { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.45; }
