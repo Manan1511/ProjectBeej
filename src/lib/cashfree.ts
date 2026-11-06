@@ -1,9 +1,11 @@
 import "server-only";
 import {
+  CASHFREE_PRODUCTION_API,
   CASHFREE_SANDBOX_API,
   CashfreeError,
   getCashfreeConfig,
   type CashfreeConfig,
+  type CashfreeEnvironment,
   type CashfreeOrder,
   type CashfreePayment,
 } from "@/lib/cashfree-core";
@@ -24,15 +26,19 @@ type CashfreeSessionResponse = CashfreeOrder & { payment_session_id: string };
 
 function config(): CashfreeConfig {
   const value = getCashfreeConfig();
-  if (!value) throw new CashfreeError("Cashfree sandbox is not configured.", 503);
+  if (!value) throw new CashfreeError("Cashfree checkout is not configured.", 503);
   return value;
+}
+
+function cashfreeApiBase(environment: CashfreeEnvironment): string {
+  return environment === "production" ? CASHFREE_PRODUCTION_API : CASHFREE_SANDBOX_API;
 }
 
 async function cashfreeRequest<T>(path: string, init: RequestInit = {}, requestId?: string): Promise<T> {
   const credentials = config();
   let response: Response;
   try {
-    response = await fetch(`${CASHFREE_SANDBOX_API}${path}`, {
+    response = await fetch(`${cashfreeApiBase(credentials.environment)}${path}`, {
       ...init,
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
@@ -46,23 +52,24 @@ async function cashfreeRequest<T>(path: string, init: RequestInit = {}, requestI
       },
     });
   } catch {
-    throw new CashfreeError("Cashfree sandbox did not return a response.");
+    throw new CashfreeError("Cashfree did not return a response.");
   }
 
   if (!response.ok) {
     if (response.status === 409) throw new CashfreeError("This payment attempt already exists. Refresh checkout and try again.", 409);
     if (response.status === 429) throw new CashfreeError("Cashfree is receiving too many requests. Try again shortly.", 429);
-    throw new CashfreeError("Cashfree sandbox could not process the payment request.", response.status >= 500 ? 502 : 422);
+    throw new CashfreeError("Cashfree could not process the payment request.", response.status >= 500 ? 502 : 422);
   }
 
   try {
     return await response.json() as T;
   } catch {
-    throw new CashfreeError("Cashfree sandbox returned an invalid response.");
+    throw new CashfreeError("Cashfree returned an invalid response.");
   }
 }
 
 export async function createCashfreeOrder(input: CashfreeCreateOrderInput, idempotencyKey: string): Promise<CashfreeSessionResponse> {
+  const credentials = config();
   const payload = {
     order_id: input.orderId,
     order_amount: input.amount,
@@ -74,8 +81,11 @@ export async function createCashfreeOrder(input: CashfreeCreateOrderInput, idemp
       customer_phone: input.customerPhone,
     },
     order_meta: { return_url: input.returnUrl, notify_url: input.notifyUrl },
-    order_note: "Project Beej sandbox checkout",
-    order_tags: { shopify_draft_id: input.draftOrderId },
+    order_note: `Project Beej ${credentials.environment} checkout`,
+    order_tags: {
+      shopify_draft_id: input.draftOrderId,
+      checkout_environment: credentials.environment,
+    },
   };
   return cashfreeRequest<CashfreeSessionResponse>("/orders", {
     method: "POST",

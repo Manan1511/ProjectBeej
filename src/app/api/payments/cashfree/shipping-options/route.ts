@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readStoredBuyNowCartId, readStoredCartId } from "@/lib/cart-cookie";
-import { cashfreeCheckoutConfigured } from "@/lib/cashfree-core";
-import { cashfreeShippingOptionsSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson } from "@/lib/cashfree-checkout-handler";
+import { cashfreeCheckoutConfigured, getCashfreeConfig } from "@/lib/cashfree-core";
+import { cashfreeShippingOptionsSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson, resolveCashfreeRequestOrigin } from "@/lib/cashfree-checkout-handler";
 import { getShopifyCart, getShopifyDeliveryOptions, selectShopifyDeliveryOptions, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import { requestBuyerIp } from "@/lib/request-ip";
 
@@ -13,7 +13,9 @@ function json(body: unknown, status = 200) {
 
 export async function POST(request: NextRequest) {
   if (!checkoutRequestIsSameOrigin(request)) return json({ error: "Invalid checkout origin." }, 403);
-  if (!cashfreeCheckoutConfigured()) return json({ error: "Cashfree sandbox checkout is not configured." }, 503);
+  const config = getCashfreeConfig();
+  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Cashfree checkout is not configured." }, 503);
+  if (!resolveCashfreeRequestOrigin(request, config.environment)) return json({ error: config.environment === "production" ? "Live checkout is only available from the secure Project Beej website." : "Invalid checkout origin." }, 403);
   try {
     const body = await readBoundedCheckoutJson(request);
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);

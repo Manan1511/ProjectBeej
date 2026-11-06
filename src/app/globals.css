@@ -1603,7 +1603,7 @@ a { transition: color .18s ease; }
   .admin-preview-stage.is-mobile .admin-preview-site { max-width: calc(100vw - 36px); }
 }
 
-/* Cashfree sandbox checkout */
+/* Cashfree checkout */
 .cashfree-checkout-page .cashfree-checkout-card {
   width: min(100%, 880px);
   margin: 0 auto;
@@ -1615,7 +1615,9 @@ a { transition: color .18s ease; }
   background: #fffdf7;
   box-shadow: 0 16px 42px rgb(43 50 32 / 7%);
 }
-.cashfree-sandbox-label { justify-self: start; padding: 8px 13px; border-radius: 999px; background: #f5e6bb; color: #65430d; font-size: 11px; font-weight: 850; letter-spacing: .08em; }
+.cashfree-mode-label { justify-self: start; padding: 8px 13px; border-radius: 999px; font-size: 11px; font-weight: 850; letter-spacing: .08em; }
+.cashfree-mode-sandbox { background: #f5e6bb; color: #65430d; }
+.cashfree-mode-production { background: var(--sage); color: var(--olive-deep); }
 .cashfree-checkout-page .checkout-note { margin: -10px 0 0; color: var(--muted); font-size: 12px; }
 .cashfree-checkout-form { display: grid; gap: 18px; }
 .cashfree-checkout-form h2, .cashfree-delivery-options h2 { margin: 0; font-family: var(--font-dm-serif-display), Georgia, serif; font-size: clamp(25px, 3vw, 34px); font-weight: 400; line-height: 1.05; }
@@ -1644,6 +1646,7 @@ a { transition: color .18s ease; }
 .cashfree-result-paid { background: var(--sage); }
 .cashfree-result-failed, .cashfree-result-error { background: #f5d9ce; color: #8a3325; }
 .cashfree-result-card .button { margin-top: 3px; }
+.cashfree-duplicate-review { max-width: 620px; padding: 13px 16px; border: 1px solid rgb(161 63 43 / 24%); border-radius: 12px; background: #fff1eb; color: #813623 !important; font-weight: 650; }
 @media (max-width: 620px) {
   .cashfree-checkout-page .cart-title-row { gap: 12px; }
   .cashfree-checkout-page .checkout-steps { width: 100%; }

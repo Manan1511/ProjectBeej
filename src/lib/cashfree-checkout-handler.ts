@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CashfreeEnvironment } from "@/lib/cashfree-core";
 
 const indianPhone = z.string().trim().min(10).max(18).transform((value) => value.replace(/[^\d]/g, "")).transform((digits, context) => {
   const national = digits.startsWith("91") && digits.length === 12 ? digits.slice(2) : digits;
@@ -62,22 +63,63 @@ export const cashfreeCreateOrderSchema = z.object({
   attemptId: z.string().uuid(),
 }).strict();
 
-export function checkoutRequestIsSameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
+function requestNetworkOrigin(request: Request): string | null {
   try {
     const incomingUrl = new URL(request.url);
-    const originUrl = new URL(origin);
     const host = request.headers.get("host")?.trim()
       || request.headers.get("x-forwarded-host")?.split(",", 1)[0]?.trim()
       || incomingUrl.host;
     const forwardedProtocol = request.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim();
     const protocol = forwardedProtocol ? `${forwardedProtocol.replace(/:$/, "")}:` : incomingUrl.protocol;
 
-    if (protocol !== "http:" && protocol !== "https:") return false;
-    return originUrl.origin === new URL(`${protocol}//${host}`).origin;
+    if ((protocol !== "http:" && protocol !== "https:") || !host) return null;
+    return new URL(`${protocol}//${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  return host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")
+    || host === "::1" || host === "0.0.0.0" || /^127\./.test(host)
+    || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    || /^169\.254\./.test(host) || /^(fc|fd)[0-9a-f]{2}:/i.test(host) || /^fe[89ab][0-9a-f]:/i.test(host);
+}
+
+export function checkoutRequestIsSameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  const networkOrigin = requestNetworkOrigin(request);
+  if (!origin || !networkOrigin) return false;
+  try {
+    return new URL(origin).origin === networkOrigin;
   } catch {
     return false;
+  }
+}
+
+export function resolveCashfreeRequestOrigin(request: Request, environment: CashfreeEnvironment): string | null {
+  if (environment === "sandbox") {
+    if (process.env.NODE_ENV === "production" && process.env.SITE_URL) {
+      try {
+        const siteUrl = new URL(process.env.SITE_URL);
+        if (siteUrl.protocol === "https:") return siteUrl.origin;
+      } catch { /* Fall back to the current request origin for local sandbox use. */ }
+    }
+    try { return new URL(request.url).origin; } catch { return null; }
+  }
+
+  if (process.env.NODE_ENV !== "production" || !checkoutRequestIsSameOrigin(request)) return null;
+  try {
+    const siteUrl = new URL(process.env.SITE_URL || "");
+    const originHeader = request.headers.get("origin");
+    const requestOrigin = requestNetworkOrigin(request);
+    if (!originHeader || !requestOrigin || siteUrl.protocol !== "https:" || isLocalHostname(siteUrl.hostname)) return null;
+    const browserOrigin = new URL(originHeader);
+    if (browserOrigin.origin !== originHeader || browserOrigin.origin !== siteUrl.origin || requestOrigin !== siteUrl.origin) return null;
+    return siteUrl.origin;
+  } catch {
+    return null;
   }
 }
 
@@ -119,5 +161,5 @@ export function checkoutPublicError(error: unknown): { message: string; status: 
     && "message" in error && typeof error.message === "string") {
     return { message: error.message, status: error.status };
   }
-  return { message: "Checkout could not be prepared. Try again or use Shopify checkout.", status: 502 };
+  return { message: "Checkout could not be prepared. Try again shortly, or contact us before placing another payment.", status: 502 };
 }

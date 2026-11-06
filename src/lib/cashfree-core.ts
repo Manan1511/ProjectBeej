@@ -1,15 +1,18 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const CASHFREE_SANDBOX_API = "https://sandbox.cashfree.com/pg";
+export const CASHFREE_PRODUCTION_API = "https://api.cashfree.com/pg";
 export const CASHFREE_DEFAULT_API_VERSION = "2026-01-01";
 
-export type CashfreeEnvironment = Record<string, string | undefined>;
+export type CashfreeEnvironment = "sandbox" | "production";
+export type CashfreeEnvironmentVariables = Record<string, string | undefined>;
 
 export type CashfreeConfig = {
   appId: string;
   secretKey: string;
   sessionSecret: string;
   apiVersion: string;
+  environment: CashfreeEnvironment;
 };
 
 export type CashfreeCheckoutSource = "bag" | "buy-now";
@@ -33,9 +36,13 @@ export type CashfreeOrder = {
 
 export type CashfreePayment = {
   cf_payment_id: string | number;
+  order_id: string;
   payment_status: string;
+  is_captured: boolean;
   payment_amount: number;
-  payment_currency?: string;
+  payment_currency: string;
+  order_currency?: string;
+  payment_time?: string | null;
   payment_completion_time?: string | null;
 };
 
@@ -46,9 +53,18 @@ export class CashfreeError extends Error {
   }
 }
 
-export function getCashfreeConfig(env: CashfreeEnvironment = process.env): CashfreeConfig | null {
-  const environment = (env.CASHFREE_ENVIRONMENT || "sandbox").trim().toLowerCase();
-  if (environment !== "sandbox") return null;
+export function getCashfreeEnvironment(env: CashfreeEnvironmentVariables = process.env): CashfreeEnvironment | null {
+  const value = (env.CASHFREE_ENVIRONMENT || "sandbox").trim().toLowerCase();
+  return value === "sandbox" || value === "production" ? value : null;
+}
+
+export function getCashfreeConfig(env: CashfreeEnvironmentVariables = process.env): CashfreeConfig | null {
+  const environment = getCashfreeEnvironment(env);
+  if (!environment) return null;
+
+  if (environment === "production") {
+    if (env.NODE_ENV !== "production" || !isSecureCanonicalSiteUrl(env.SITE_URL)) return null;
+  }
 
   const appId = env.CASHFREE_APP_ID?.trim();
   const secretKey = env.CASHFREE_SECRET_KEY?.trim();
@@ -58,10 +74,10 @@ export function getCashfreeConfig(env: CashfreeEnvironment = process.env): Cashf
   const apiVersion = (env.CASHFREE_API_VERSION || CASHFREE_DEFAULT_API_VERSION).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(apiVersion) || sessionSecret.length < 32) return null;
 
-  return { appId, secretKey, sessionSecret, apiVersion };
+  return { appId, secretKey, sessionSecret, apiVersion, environment };
 }
 
-export function cashfreeCheckoutConfigured(env: CashfreeEnvironment = process.env): boolean {
+export function cashfreeCheckoutConfigured(env: CashfreeEnvironmentVariables = process.env): boolean {
   return Boolean(
     getCashfreeConfig(env)
     && env.SHOPIFY_MODE === "live"
@@ -69,6 +85,22 @@ export function cashfreeCheckoutConfigured(env: CashfreeEnvironment = process.en
     && env.SHOPIFY_ADMIN_CLIENT_SECRET?.trim()
     && (env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN?.trim() || env.SHOPIFY_STOREFRONT_PUBLIC_TOKEN?.trim()),
   );
+}
+
+function isSecureCanonicalSiteUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:"
+      && Boolean(url.hostname)
+      && !url.username
+      && !url.password
+      && url.pathname === "/"
+      && !url.search
+      && !url.hash;
+  } catch {
+    return false;
+  }
 }
 
 export function createCashfreeOrderId(uuid: string): string {

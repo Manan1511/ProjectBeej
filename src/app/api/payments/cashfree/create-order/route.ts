@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readStoredBuyNowCartId, readStoredCartId } from "@/lib/cart-cookie";
 import { CashfreeError, cashfreeAmountMatches, cashfreeCheckoutConfigured, createCashfreeOrderId, getCashfreeConfig, type CashfreeOrder } from "@/lib/cashfree-core";
 import { createCashfreeOrder, getCashfreeOrder } from "@/lib/cashfree";
-import { cashfreeCreateOrderSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson } from "@/lib/cashfree-checkout-handler";
+import { cashfreeCreateOrderSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson, resolveCashfreeRequestOrigin } from "@/lib/cashfree-checkout-handler";
 import { cashfreeDraftMatchesCheckout, createCashfreeDraftQuote, deleteCashfreeDraftQuote, readCashfreeDraftQuote, ShopifyCashfreeError } from "@/lib/cashfree-shopify";
 import { storeCashfreeCheckoutSession } from "@/lib/cashfree-session";
 import { requestBuyerIp } from "@/lib/request-ip";
@@ -17,19 +17,12 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store, max-age=0" } });
 }
 
-function appOrigin(request: Request): string {
-  if (process.env.NODE_ENV === "production" && process.env.SITE_URL) {
-    try {
-      const url = new URL(process.env.SITE_URL);
-      if (url.protocol === "https:") return url.origin;
-    } catch { /* Use the validated request origin below. */ }
-  }
-  return new URL(request.url).origin;
-}
-
 export async function POST(request: NextRequest) {
   if (!checkoutRequestIsSameOrigin(request)) return json({ error: "Invalid checkout origin." }, 403);
-  if (!cashfreeCheckoutConfigured()) return json({ error: "Cashfree sandbox checkout is not configured." }, 503);
+  const config = getCashfreeConfig();
+  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Cashfree checkout is not configured." }, 503);
+  const callbackOrigin = resolveCashfreeRequestOrigin(request, config.environment);
+  if (!callbackOrigin) return json({ error: config.environment === "production" ? "Live checkout is only available from the secure Project Beej website." : "Invalid checkout origin." }, 403);
   try {
     const body = await readBoundedCheckoutJson(request);
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);
@@ -39,8 +32,7 @@ export async function POST(request: NextRequest) {
     const cartId = source === "buy-now" ? await readStoredBuyNowCartId() : await readStoredCartId();
     if (!cartId) return json({ error: "Your bag is empty. Add your snacks again to continue." }, 409);
     const buyerIp = await requestBuyerIp();
-    const limiterSecret = getCashfreeConfig()?.sessionSecret;
-    if (!limiterSecret) return json({ error: "Cashfree sandbox checkout is not configured." }, 503);
+    const limiterSecret = config.sessionSecret;
     const limiterSubject = buyerIp && /^[0-9a-fA-F:.]{2,64}$/.test(buyerIp) ? buyerIp.toLowerCase() : cartId;
     const limiterKey = createHmac("sha256", limiterSecret).update(`cashfree-create-order:${limiterSubject}`).digest("hex");
     try {
@@ -76,6 +68,7 @@ export async function POST(request: NextRequest) {
         address: shopifyAddress,
         buyer,
         orderId,
+        environment: config.environment,
         source,
       });
 
@@ -88,8 +81,8 @@ export async function POST(request: NextRequest) {
           customerName: `${buyer.firstName} ${buyer.lastName}`.trim().slice(0, 100),
           customerEmail: buyer.email,
           customerPhone: buyer.phone,
-          returnUrl: `${appOrigin(request)}/checkout/result?order_id={order_id}`,
-          notifyUrl: `${appOrigin(request)}/api/webhooks/cashfree`,
+          returnUrl: `${callbackOrigin}/checkout/result?order_id={order_id}`,
+          notifyUrl: `${callbackOrigin}/api/webhooks/cashfree`,
           draftOrderId: quote.id,
         }, attemptId);
       } catch (createError) {
@@ -127,11 +120,11 @@ export async function POST(request: NextRequest) {
         source,
         expiresAt: Date.now() + 2 * 60 * 60 * 1_000,
       });
-      return json({ orderId, paymentSessionId: session.payment_session_id, mode: "sandbox" });
+      return json({ orderId, paymentSessionId: session.payment_session_id, mode: config.environment });
     });
   } catch (error) {
     const result = checkoutPublicError(error);
-    if (error instanceof ShopifyCashfreeError && result.status === 500) return json({ error: "Shopify could not prepare this payment. Try again or use Shopify checkout." }, 502);
+    if (error instanceof ShopifyCashfreeError && result.status === 500) return json({ error: "Shopify could not prepare this payment. Try again shortly." }, 502);
     return json({ error: result.message }, result.status);
   }
 }

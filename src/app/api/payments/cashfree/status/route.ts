@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cashfreeCheckoutConfigured } from "@/lib/cashfree-core";
+import { cashfreeCheckoutConfigured, getCashfreeConfig } from "@/lib/cashfree-core";
 import { finalizeCashfreePayment } from "@/lib/cashfree-finalization";
 import { readStoredCashfreeCheckoutSession, clearCashfreeCheckoutSession } from "@/lib/cashfree-session";
 import { clearBuyNowCartId, clearStoredCartId, readStoredBuyNowCartId, readStoredCartId } from "@/lib/cart-cookie";
@@ -14,7 +14,8 @@ function json(body: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
-  if (!cashfreeCheckoutConfigured()) return json({ error: "Cashfree checkout is not configured." }, 503);
+  const config = getCashfreeConfig();
+  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Cashfree checkout is not configured." }, 503);
   const orderId = request.nextUrl.searchParams.get("order_id") || "";
   const session = await readStoredCashfreeCheckoutSession();
   if (!session || session.orderId !== orderId) return json({ error: "This payment session has expired. Return to your bag and check its status." }, 401);
@@ -41,8 +42,8 @@ export async function GET(request: NextRequest) {
       }
       await clearCashfreeCheckoutSession();
     }
-    return json(result);
+    return json({ ...result, mode: result.mode || config.environment });
   } catch {
-    return json({ status: "processing", message: "Payment status is being checked with Cashfree and Shopify." }, 200);
+    return json({ status: "processing", mode: config.environment, message: "Payment status is being checked with Cashfree and Shopify." }, 200);
   }
 }

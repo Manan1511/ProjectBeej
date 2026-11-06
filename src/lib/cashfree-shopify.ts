@@ -1,5 +1,5 @@
 import "server-only";
-import { cashfreeAmountMatches } from "@/lib/cashfree-core";
+import { cashfreeAmountMatches, type CashfreeEnvironment } from "@/lib/cashfree-core";
 import { getShopifyAdminAccessToken, getShopifyAdminStoreDomain } from "@/lib/shopify-admin-auth";
 import type { ShopifyCart } from "@/lib/types";
 import type { ShopifyCheckoutAddress, ShopifyDeliveryCartQuote, ShopifyDeliveryOption } from "@/lib/storefront";
@@ -21,10 +21,12 @@ export type CashfreeDraftState = {
   version: 1;
   status: "awaiting_payment" | "processing" | "paid";
   orderId: string;
+  environment: CashfreeEnvironment;
   source: "bag" | "buy-now";
   createdAt: string;
   updatedAt: string;
   paymentId?: string;
+  extraPaymentIds: string[];
   shopifyOrderId?: string;
 };
 
@@ -159,6 +161,7 @@ export async function createCashfreeDraftQuote(input: {
   address: ShopifyCheckoutAddress;
   buyer: CashfreeCheckoutBuyer;
   orderId: string;
+  environment: CashfreeEnvironment;
   source: "bag" | "buy-now";
 }): Promise<{ id: string; amount: number; currencyCode: string; name: string }> {
   if (input.cart.totalQuantity < 1 || input.cart.lines.length < 1 || input.cart.lines.length > 20) {
@@ -169,15 +172,17 @@ export async function createCashfreeDraftQuote(input: {
   }
   const shipping = selectedShipping(input.deliveryQuote, input.deliverySelections);
   if (shipping.currencyCode !== "INR" || input.deliveryQuote.total.currencyCode !== "INR" || input.cart.cost.totalAmount.currencyCode !== "INR") {
-    throw new ShopifyCashfreeError("Cashfree sandbox checkout supports INR orders only.", 422);
+    throw new ShopifyCashfreeError("Cashfree checkout supports INR orders only.", 422);
   }
   const quoteState: CashfreeDraftState = {
     version: 1,
     status: "awaiting_payment",
     orderId: input.orderId,
+    environment: input.environment,
     source: input.source,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+    extraPaymentIds: [],
   };
   const address = {
     firstName: input.address.firstName,
@@ -215,7 +220,7 @@ export async function createCashfreeDraftQuote(input: {
         { key: "beej_cashfree_order_id", value: input.orderId },
         { key: "beej_checkout_source", value: input.source },
       ],
-      tags: ["beej-cashfree-sandbox"],
+      tags: ["beej-cashfree-checkout", `beej-cashfree-${input.environment}`],
       metafields: [{ namespace: "beej", key: "cashfree_payment_state", type: "json", value: JSON.stringify(quoteState) }],
     },
   });
@@ -228,9 +233,9 @@ export async function createCashfreeDraftQuote(input: {
   const cartAmount = amount(input.deliveryQuote.total.amount);
   const draftAmount = amount(draft.totalPriceSet.presentmentMoney.amount);
   if (draft.presentmentCurrencyCode !== "INR" || draft.totalPriceSet.presentmentMoney.currencyCode !== "INR" || !cashfreeAmountMatches(cartAmount, draftAmount)) {
-    throw new ShopifyCashfreeError("Shopify's final total did not match the cart estimate. Use Shopify checkout for this order.", 409);
+    throw new ShopifyCashfreeError("Shopify's final total did not match the cart estimate. Refresh checkout before paying.", 409);
   }
-  if (!Number.isFinite(draftAmount) || draftAmount < 1 || draftAmount > 1_000_000) throw new ShopifyCashfreeError("This order amount is outside Cashfree sandbox limits.", 422);
+  if (!Number.isFinite(draftAmount) || draftAmount < 1 || draftAmount > 1_000_000) throw new ShopifyCashfreeError("This order amount is outside Cashfree's supported limits.", 422);
 
   return { id: draft.id, amount: draftAmount, currencyCode: draft.totalPriceSet.presentmentMoney.currencyCode, name: draft.name };
 }
@@ -277,11 +282,16 @@ export async function readCashfreeDraftQuote(id: string): Promise<CashfreeDraftQ
 export function parseCashfreeDraftState(value: string): CashfreeDraftState | null {
   try {
     const state = JSON.parse(value) as Partial<CashfreeDraftState>;
+    const environment = state.environment === undefined ? "sandbox" : state.environment;
+    const extraPaymentIds = state.extraPaymentIds === undefined ? [] : state.extraPaymentIds;
     if (state.version !== 1 || typeof state.orderId !== "string" || !/^beej_[a-f0-9]{32}$/.test(state.orderId)
       || (state.source !== "bag" && state.source !== "buy-now")
       || !["awaiting_payment", "processing", "paid"].includes(String(state.status))
+      || (environment !== "sandbox" && environment !== "production")
+      || !Array.isArray(extraPaymentIds) || extraPaymentIds.some((id) => typeof id !== "string" || !/^\d{1,32}$/.test(id))
+      || (state.paymentId !== undefined && (typeof state.paymentId !== "string" || !/^\d{1,32}$/.test(state.paymentId)))
       || typeof state.createdAt !== "string" || typeof state.updatedAt !== "string") return null;
-    return state as CashfreeDraftState;
+    return { ...state, environment, extraPaymentIds: [...new Set(extraPaymentIds)] } as CashfreeDraftState;
   } catch {
     return null;
   }
@@ -319,7 +329,7 @@ export function cashfreeDraftMatchesCheckout(existing: CashfreeDraftQuote, curre
   const existingState = parseCashfreeDraftState(existing.state.value);
   const currentState = parseCashfreeDraftState(current.state.value);
   if (!existingState || !currentState || existingState.status !== "awaiting_payment" || currentState.status !== "awaiting_payment"
-    || existingState.source !== currentState.source) return false;
+    || existingState.source !== currentState.source || existingState.environment !== currentState.environment) return false;
 
   const zeroINR = { amount: "0", currencyCode: "INR" };
   if (normalized(existing.email) !== normalized(current.email)
@@ -355,16 +365,107 @@ export async function updateCashfreeDraftState(input: {
   return true;
 }
 
-export async function findCashfreeShopifyOrder(orderId: string): Promise<{ id: string; name: string } | null> {
+export async function findCashfreeShopifyOrder(orderId: string): Promise<{
+  id: string;
+  name: string;
+  test: boolean;
+  displayFinancialStatus: string;
+  totalPriceSet: { presentmentMoney: Money };
+} | null> {
   if (!/^beej_[a-f0-9]{32}$/.test(orderId)) return null;
-  const data = await adminGraphql<{ orders?: { nodes?: Array<{ id: string; name: string }> } | null }>(
-    `query BeejCashfreeOrder($query: String!) { orders(first: 1, query: $query) { nodes { id name } } }`,
+  const data = await adminGraphql<{ orders?: { nodes?: Array<{
+    id: string;
+    name: string;
+    test: boolean;
+    displayFinancialStatus: string;
+    totalPriceSet: { presentmentMoney: Money };
+  }> } | null }>(
+    `query BeejCashfreeOrder($query: String!) { orders(first: 1, query: $query) { nodes { id name test displayFinancialStatus totalPriceSet { presentmentMoney { amount currencyCode } } } } }`,
     { query: `source_identifier:${orderId}` },
   );
   return data.orders?.nodes?.[0] || null;
 }
 
-function buildTestOrderInput(draft: CashfreeDraftQuote, orderId: string, paymentId: string) {
+export async function recordCashfreeExtraCaptures(shopifyOrderId: string, paymentIds: string[]): Promise<void> {
+  if (!shopifyOrderId.startsWith("gid://shopify/Order/") || shopifyOrderId.length > 200) {
+    throw new ShopifyCashfreeError("The Shopify order could not be identified for capture review.");
+  }
+  const extraPaymentIds = [...new Set(paymentIds)]
+    .filter((id) => /^\d{1,32}$/.test(id))
+    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  if (!extraPaymentIds.length) return;
+
+  let saved = false;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const current = await adminGraphql<{
+      order?: { id: string; metafield?: { value: string; compareDigest: string | null } | null } | null;
+    }>(
+      `query BeejCashfreeExtraCaptures($id: ID!) { order(id: $id) { id metafield(namespace: "beej", key: "cashfree_extra_payment_ids") { value compareDigest } } }`,
+      { id: shopifyOrderId },
+    );
+    const order = current.order;
+    if (!order) throw new ShopifyCashfreeError("Shopify could not find the paid order for capture review.");
+
+    let existingIds: string[] = [];
+    if (order.metafield?.value) {
+      try {
+        const parsed = JSON.parse(order.metafield.value) as unknown;
+        if (!Array.isArray(parsed) || parsed.some((id) => typeof id !== "string" || !/^\d{1,32}$/.test(id))) {
+          throw new Error("Invalid extra capture metadata.");
+        }
+        existingIds = parsed;
+      } catch {
+        throw new ShopifyCashfreeError("Shopify capture-review metadata could not be read safely.");
+      }
+    }
+    const mergedIds = [...new Set([...existingIds, ...extraPaymentIds])]
+      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    if (mergedIds.length === existingIds.length && mergedIds.every((id, index) => id === existingIds[index])) {
+      saved = true;
+      break;
+    }
+
+    const result = await adminGraphql<{
+      metafieldsSet?: { metafields?: unknown[]; userErrors?: Array<{ code?: string | null; message: string }> } | null;
+    }>(
+      `mutation BeejSaveCashfreeExtraCaptures($metafields: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $metafields) { metafields { id compareDigest } userErrors { code message } } }`,
+      { metafields: [{
+        ownerId: shopifyOrderId,
+        namespace: "beej",
+        key: "cashfree_extra_payment_ids",
+        type: "json",
+        value: JSON.stringify(mergedIds),
+        compareDigest: order.metafield?.compareDigest ?? null,
+      }] },
+    );
+    const write = result.metafieldsSet;
+    if (write?.userErrors?.some((error) => error.code === "STALE_OBJECT" || /compare|stale/i.test(error.message))) continue;
+    if (write?.userErrors?.length || write?.metafields?.length !== 1) throw new ShopifyCashfreeError("Shopify could not save the extra capture IDs for review.");
+    saved = true;
+    break;
+  }
+  if (!saved) throw new ShopifyCashfreeError("Shopify capture-review metadata changed repeatedly. Try again.");
+
+  const tagResult = await adminGraphql<{
+    tagsAdd?: { userErrors?: Array<{ message: string }> } | null;
+  }>(
+    `mutation BeejTagCashfreeExtraCaptures($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`,
+    { id: shopifyOrderId, tags: ["cashfree-duplicate-capture-review"] },
+  );
+  if (tagResult.tagsAdd?.userErrors?.length) throw new ShopifyCashfreeError("Shopify could not flag the extra capture for manual review.");
+}
+
+function buildCashfreeOrderInput(
+  draft: CashfreeDraftQuote,
+  orderId: string,
+  paymentId: string,
+  environment: CashfreeEnvironment,
+  extraPaymentIds: string[],
+) {
+  const draftState = draft.state ? parseCashfreeDraftState(draft.state.value) : null;
+  if (!draftState || draftState.orderId !== orderId || draftState.environment !== environment) {
+    throw new ShopifyCashfreeError("The saved payment draft does not match this checkout environment.", 409);
+  }
   if (draft.presentmentCurrencyCode !== "INR" || draft.currencyCode !== "INR" || draft.totalPriceSet.presentmentMoney.currencyCode !== "INR") {
     throw new ShopifyCashfreeError("The saved order is not an INR draft.", 409);
   }
@@ -442,18 +543,34 @@ function buildTestOrderInput(draft: CashfreeDraftQuote, orderId: string, payment
   const address = draft.shippingAddress;
   if (!address) throw new ShopifyCashfreeError("The saved order has no shipping address.", 409);
   const transactionAmount = expectedShop.toFixed(2);
+  const normalizedExtraPaymentIds = [...new Set(extraPaymentIds)]
+    .filter((id) => /^\d{1,32}$/.test(id) && id !== paymentId)
+    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const reviewRequired = normalizedExtraPaymentIds.length > 0;
+  const tags = environment === "sandbox"
+    ? ["cashfree-sandbox", "beej-storefront"]
+    : ["cashfree", "cashfree-production", "beej-storefront"];
+  if (reviewRequired) tags.push("cashfree-duplicate-capture-review");
   return {
     email: draft.email,
     phone: draft.phone,
     currency: "INR",
     presentmentCurrency: "INR",
     financialStatus: "PAID",
-    test: true,
+    test: environment === "sandbox",
     taxesIncluded: draft.taxesIncluded,
-    sourceName: "cashfree_sandbox",
+    sourceName: environment === "sandbox" ? "cashfree_sandbox" : "cashfree",
     sourceIdentifier: orderId,
-    tags: ["cashfree-sandbox", "beej-storefront"],
-    note: `Cashfree sandbox payment ${orderId}; payment ${paymentId}`,
+    tags,
+    ...(reviewRequired ? {
+      metafields: [{
+        namespace: "beej",
+        key: "cashfree_extra_payment_ids",
+        type: "json",
+        value: JSON.stringify(normalizedExtraPaymentIds),
+      }],
+    } : {}),
+    note: `Cashfree ${environment === "sandbox" ? "sandbox " : ""}payment ${orderId}; payment ${paymentId}${reviewRequired ? `; duplicate capture review required (${normalizedExtraPaymentIds.length} extra capture IDs stored in beej.cashfree_extra_payment_ids)` : ""}`,
     shippingAddress: {
       firstName: address.firstName,
       lastName: address.lastName,
@@ -483,8 +600,8 @@ function buildTestOrderInput(draft: CashfreeDraftQuote, orderId: string, payment
     transactions: [{
       kind: "SALE",
       status: "SUCCESS",
-      test: true,
-      gateway: "Cashfree Sandbox",
+      test: environment === "sandbox",
+      gateway: environment === "sandbox" ? "Cashfree Sandbox" : "Cashfree",
       authorizationCode: String(paymentId).slice(0, 255),
       amountSet: {
         shopMoney: { amount: transactionAmount, currencyCode: "INR" },
@@ -495,8 +612,14 @@ function buildTestOrderInput(draft: CashfreeDraftQuote, orderId: string, payment
   };
 }
 
-export async function createCashfreeTestOrder(draft: CashfreeDraftQuote, orderId: string, paymentId: string): Promise<{ id: string; name: string; totalAmount: string }> {
-  const mutation = `mutation BeejCashfreeTestOrder($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
+async function createCashfreeShopifyOrder(
+  draft: CashfreeDraftQuote,
+  orderId: string,
+  paymentId: string,
+  environment: CashfreeEnvironment,
+  extraPaymentIds: string[],
+): Promise<{ id: string; name: string; totalAmount: string }> {
+  const mutation = `mutation BeejCashfreeOrder($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
     orderCreate(order: $order, options: $options) {
       order { id name totalPriceSet { presentmentMoney { amount currencyCode } } test displayFinancialStatus }
       userErrors { field message }
@@ -504,13 +627,41 @@ export async function createCashfreeTestOrder(draft: CashfreeDraftQuote, orderId
   }`;
   const data = await adminGraphql<{ orderCreate?: { order?: { id: string; name: string; test: boolean; displayFinancialStatus: string; totalPriceSet: { presentmentMoney: Money } } | null; userErrors?: Array<{ message: string }> } | null }>(
     mutation,
-    { order: buildTestOrderInput(draft, orderId, paymentId), options: { inventoryBehaviour: "BYPASS", sendReceipt: false, sendFulfillmentReceipt: false } },
+    {
+      order: buildCashfreeOrderInput(draft, orderId, paymentId, environment, extraPaymentIds),
+      options: {
+        inventoryBehaviour: environment === "sandbox" ? "BYPASS" : "DECREMENT_OBEYING_POLICY",
+        sendReceipt: false,
+        sendFulfillmentReceipt: false,
+      },
+    },
   );
   const result = data.orderCreate;
-  if (result?.userErrors?.length) throw new ShopifyCashfreeError(result.userErrors[0]?.message || "Shopify could not create the paid test order.");
-  if (!result?.order?.id || !result.order.test || result.order.displayFinancialStatus !== "PAID") throw new ShopifyCashfreeError("Shopify did not confirm a paid test order.");
+  const expectedTest = environment === "sandbox";
+  if (result?.userErrors?.length) throw new ShopifyCashfreeError(result.userErrors[0]?.message || "Shopify could not create the paid order.");
+  if (!result?.order?.id || result.order.test !== expectedTest || result.order.displayFinancialStatus !== "PAID") {
+    throw new ShopifyCashfreeError("Shopify did not confirm the paid order.");
+  }
   if (!cashfreeAmountMatches(amount(result.order.totalPriceSet.presentmentMoney.amount), amount(draft.totalPriceSet.presentmentMoney.amount))) {
-    throw new ShopifyCashfreeError("The Shopify test order total did not match the Cashfree payment.", 409);
+    throw new ShopifyCashfreeError("The Shopify order total did not match the Cashfree payment.", 409);
   }
   return { id: result.order.id, name: result.order.name, totalAmount: result.order.totalPriceSet.presentmentMoney.amount };
+}
+
+export async function createCashfreeTestOrder(
+  draft: CashfreeDraftQuote,
+  orderId: string,
+  paymentId: string,
+  extraPaymentIds: string[] = [],
+): Promise<{ id: string; name: string; totalAmount: string }> {
+  return createCashfreeShopifyOrder(draft, orderId, paymentId, "sandbox", extraPaymentIds);
+}
+
+export async function createCashfreeProductionOrder(
+  draft: CashfreeDraftQuote,
+  orderId: string,
+  paymentId: string,
+  extraPaymentIds: string[] = [],
+): Promise<{ id: string; name: string; totalAmount: string }> {
+  return createCashfreeShopifyOrder(draft, orderId, paymentId, "production", extraPaymentIds);
 }

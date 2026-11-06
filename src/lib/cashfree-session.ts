@@ -7,7 +7,7 @@ const SESSION_MAX_AGE_SECONDS = 60 * 60 * 2;
 
 function signingSecret(): string {
   const config = getCashfreeConfig();
-  if (!config) throw new Error("Cashfree sandbox is not configured.");
+  if (!config) throw new Error("Cashfree checkout is not configured.");
   return config.sessionSecret;
 }
 

@@ -59,7 +59,8 @@ export async function POST(request: NextRequest) {
     const payload = JSON.parse(rawBody) as unknown;
     const orderId = readOrderId(payload);
     if (!orderId) return json({ error: "Invalid webhook order ID." }, 400);
-    await finalizeCashfreePayment(orderId);
+    const result = await finalizeCashfreePayment(orderId);
+    if (result.status === "processing") return json({ error: "Payment event is awaiting Shopify reconciliation." }, 503);
     return json({ received: true });
   } catch {
     // Return a failure only when the signed event could not be processed, allowing Cashfree to retry.

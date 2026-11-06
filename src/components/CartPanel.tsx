@@ -122,7 +122,7 @@ export function CartPanel({ shippingConfigured, cashfreeCheckoutEnabled = false 
         <div className="summary-row summary-total"><span>{snapshot.pending ? "Estimated total" : "Order total"}</span><strong>{formatINR(shownTotal)}*</strong></div>
         <p className="tax-note">*Shopify confirms taxes and delivery charges in the secure checkout.</p>
         <button className="button button-sage checkout-button" type="button" onClick={checkout} disabled={checkingOut}>{checkingOut ? "Opening checkout…" : "Checkout securely"}</button>
-        <p className="checkout-note">{cashfreeCheckoutEnabled ? "Cashfree sandbox checkout is active. Completed payments create Shopify test orders without reserving stock." : "Online payment and order confirmation are handled by Shopify."}</p>
+        <p className="checkout-note">{cashfreeCheckoutEnabled ? "Cashfree confirms payment before your order is placed." : "Online payment and order confirmation are handled by Shopify."}</p>
         <p className="form-message" role="status">{message}</p>
       </aside>
     </div>
