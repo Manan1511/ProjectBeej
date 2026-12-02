@@ -1,6 +1,7 @@
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { StorefrontSettingsProvider } from "@/components/StorefrontSettingsProvider";
+import { StorefrontNavigationLoader } from "@/components/StorefrontNavigationLoader";
 import { PreviewNotice } from "@/components/PreviewNotice";
 import { TrackingProvider } from "@/components/TrackingProvider";
 import { WebVitalsReporter } from "@/components/WebVitalsReporter";
@@ -21,7 +22,7 @@ export default async function StorefrontLayout({ children }: Readonly<{ children
         <a className="skip-link" href="#main-content">Skip to content</a>
         {preview ? <PreviewNotice /> : null}
         <SiteHeader settings={settings} />
-        {children}
+        <StorefrontNavigationLoader>{children}</StorefrontNavigationLoader>
         <SiteFooter settings={settings} />
       </TrackingProvider>
     </StorefrontSettingsProvider>

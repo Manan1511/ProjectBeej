@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const couriers = (...days: Array<number | string>) => ({
+  status: 200,
+  data: { available_courier_companies: days.map((estimated_delivery_days) => ({ city: "DELHI", state: "DELHI", estimated_delivery_days })) },
+});
+
+async function load() {
+  vi.resetModules();
+  return import("./shiprocket");
+}
+
+describe("shiprocket PIN serviceability", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("SHIPROCKET_API_EMAIL", "api@example.com");
+    vi.stubEnv("SHIPROCKET_API_PASSWORD", "pa#ss");
+    vi.stubEnv("SHIPROCKET_PICKUP_PINCODE", "395003");
+    vi.stubEnv("SHIPROCKET_DEFAULT_WEIGHT_KG", "0.25   # typical pack weight");
+  });
+  afterEach(() => {
+    fetchMock.mockReset();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("is unconfigured without credentials or a valid pickup PIN", async () => {
+    vi.stubEnv("SHIPROCKET_PICKUP_PINCODE", "12");
+    const { getShiprocketConfig, checkPincodeServiceability } = await load();
+    expect(getShiprocketConfig()).toBeNull();
+    await expect(checkPincodeServiceability("110001")).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("logs in once, looks up the route and returns the fastest courier with a tidy place name", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(reply(couriers(5, "3", 4)));
+    const { checkPincodeServiceability } = await load();
+    await expect(checkPincodeServiceability("110001")).resolves.toEqual({ serviceable: true, city: "Delhi", state: "Delhi", etaDays: 3 });
+
+    const [loginUrl, loginInit] = fetchMock.mock.calls[0]!;
+    expect(loginUrl).toBe("https://apiv2.shiprocket.in/v1/external/auth/login");
+    expect(JSON.parse(loginInit.body)).toEqual({ email: "api@example.com", password: "pa#ss" });
+    const [lookupUrl, lookupInit] = fetchMock.mock.calls[1]!;
+    const query = new URL(lookupUrl).searchParams;
+    expect(Object.fromEntries(query)).toEqual({ pickup_postcode: "395003", delivery_postcode: "110001", weight: "0.25", cod: "0" });
+    expect(lookupInit.headers.Authorization).toBe("Bearer tok");
+  });
+
+  it("tidies lower-case place names", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(reply({ status: 200, data: { available_courier_companies: [{ city: "surat", state: "gujarat", estimated_delivery_days: 2 }] } }));
+    const { checkPincodeServiceability } = await load();
+    await expect(checkPincodeServiceability("395007")).resolves.toMatchObject({ city: "Surat", state: "Gujarat" });
+  });
+
+  it("reuses the token and caches results per PIN", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockImplementation(async () => reply(couriers(4)));
+    const { checkPincodeServiceability } = await load();
+    await checkPincodeServiceability("110001");
+    await checkPincodeServiceability("110001");
+    await checkPincodeServiceability("400001");
+    expect(fetchMock).toHaveBeenCalledTimes(3); // 1 login + 2 distinct PINs
+  });
+
+  it("treats Shiprocket's body-level 404 as not serviceable", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(reply({ status: 404, message: "No courier service available between 395003 and 999999" }));
+    const { checkPincodeServiceability } = await load();
+    await expect(checkPincodeServiceability("999999")).resolves.toEqual({ serviceable: false });
+  });
+
+  it("signs in again once when the token is rejected", async () => {
+    fetchMock
+      .mockResolvedValueOnce(reply({ token: "old" }))
+      .mockResolvedValueOnce(reply({ message: "Unauthenticated" }, 401))
+      .mockResolvedValueOnce(reply({ token: "new" }))
+      .mockResolvedValueOnce(reply(couriers(2)));
+    const { checkPincodeServiceability } = await load();
+    await expect(checkPincodeServiceability("110001")).resolves.toMatchObject({ serviceable: true, etaDays: 2 });
+    expect(fetchMock.mock.calls[3]![1].headers.Authorization).toBe("Bearer new");
+  });
+
+  it("surfaces upstream failures instead of reporting a PIN as unserviceable", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(reply({ status: 422, message: "Weight cannot be zero." }));
+    const { checkPincodeServiceability } = await load();
+    await expect(checkPincodeServiceability("110001")).rejects.toMatchObject({ status: 502 });
+  });
+});

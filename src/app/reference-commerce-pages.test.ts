@@ -13,7 +13,7 @@ vi.mock("@/lib/site-url", () => ({ getPublicSiteUrl: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import ProductPage from "./(storefront)/products/[handle]/page";
-import CartPage from "./(storefront)/cart/page";
+import CartPage, { dynamic as cartPageDynamic } from "./(storefront)/cart/page";
 import { ProductDetail } from "@/components/ProductDetail";
 import { CartPanel } from "@/components/CartPanel";
 import { getRequestCachedProduct, getCardProducts } from "@/lib/storefront";
@@ -90,6 +90,7 @@ describe("Product and Cart routes keep Shopify as their data source", () => {
     const page = await CartPage();
     const panel = findElements(childrenOf(page), CartPanel)[0] as ReactElement<{ shippingConfigured: boolean }> | undefined;
 
+    expect(cartPageDynamic).toBe("force-dynamic");
     expect(typeof panel?.props.shippingConfigured).toBe("boolean");
     expect(classesOf(page).some((value) => value.split(/\s+/).includes("artifact-cart-page"))).toBe(true);
     expect(JSON.stringify(panel?.props)).not.toMatch(/secret|834|417/);

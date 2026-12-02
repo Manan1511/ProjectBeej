@@ -1,0 +1,112 @@
+const SHIPROCKET_API = "https://apiv2.shiprocket.in/v1/external";
+const REQUEST_TIMEOUT_MS = 8_000;
+// Shiprocket tokens last 10 days; refresh a day early.
+const TOKEN_TTL_MS = 9 * 24 * 60 * 60 * 1000;
+const RESULT_TTL_MS = 60 * 60 * 1000;
+const RESULT_CACHE_LIMIT = 500;
+
+export type PincodeCheck =
+  | { serviceable: true; city: string; state: string; etaDays: number | null }
+  | { serviceable: false };
+
+export class ShiprocketError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+type ShiprocketConfig = { email: string; password: string; pickupPincode: string; weightKg: number };
+
+// Plain values only: tolerate a pasted "# comment" after the number, but never touch the password.
+const plainValue = (value: string | undefined) => (value ?? "").split("#", 1)[0]!.trim();
+
+export function getShiprocketConfig(): ShiprocketConfig | null {
+  const email = process.env.SHIPROCKET_API_EMAIL?.trim();
+  const password = process.env.SHIPROCKET_API_PASSWORD;
+  const pickupPincode = plainValue(process.env.SHIPROCKET_PICKUP_PINCODE);
+  const weightKg = Number.parseFloat(plainValue(process.env.SHIPROCKET_DEFAULT_WEIGHT_KG) || "0.25");
+  if (!email || !password || !/^\d{6}$/.test(pickupPincode) || !(weightKg > 0)) return null;
+  return { email, password, pickupPincode, weightKg };
+}
+
+let cachedToken: { value: string; expiresAt: number } | null = null;
+let pendingLogin: Promise<string> | null = null;
+const results = new Map<string, { value: PincodeCheck; expiresAt: number }>();
+
+async function shiprocketFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch {
+    throw new ShiprocketError("Shiprocket could not be reached.", 502);
+  }
+}
+
+function login(config: ShiprocketConfig): Promise<string> {
+  pendingLogin ??= (async () => {
+    const response = await shiprocketFetch(`${SHIPROCKET_API}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: config.email, password: config.password }),
+    });
+    const body = await response.json().catch(() => null) as { token?: unknown } | null;
+    if (!response.ok || typeof body?.token !== "string") throw new ShiprocketError("Shiprocket sign-in failed.", 502);
+    cachedToken = { value: body.token, expiresAt: Date.now() + TOKEN_TTL_MS };
+    return body.token;
+  })().finally(() => { pendingLogin = null; });
+  return pendingLogin;
+}
+
+async function getToken(config: ShiprocketConfig, forceRefresh = false): Promise<string> {
+  if (!forceRefresh && cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.value;
+  return login(config);
+}
+
+type Courier = { city?: unknown; state?: unknown; estimated_delivery_days?: unknown };
+
+// Shiprocket returns places as "DELHI", "surat" or "Gujarat" depending on the record.
+function tidyPlaceName(value: string) {
+  return value === value.toUpperCase() || value === value.toLowerCase()
+    ? value.toLowerCase().replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+    : value;
+}
+
+async function lookup(config: ShiprocketConfig, pin: string, forceRefresh = false): Promise<PincodeCheck> {
+  const token = await getToken(config, forceRefresh);
+  const query = new URLSearchParams({
+    pickup_postcode: config.pickupPincode,
+    delivery_postcode: pin,
+    weight: String(config.weightKg),
+    cod: "0",
+  });
+  const response = await shiprocketFetch(`${SHIPROCKET_API}/courier/serviceability/?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (response.status === 401 && !forceRefresh) return lookup(config, pin, true);
+  const body = await response.json().catch(() => null) as { status?: unknown; data?: { available_courier_companies?: Courier[] } } | null;
+  // Shiprocket answers "no courier for this route" with HTTP 200 and status 404 in the body.
+  if (body?.status === 404) return { serviceable: false };
+  const couriers = body?.data?.available_courier_companies;
+  if (!response.ok || body?.status !== 200 || !Array.isArray(couriers)) throw new ShiprocketError("Shiprocket could not check this PIN code.", 502);
+  if (!couriers.length) return { serviceable: false };
+
+  const days = couriers.map((courier) => Number(courier.estimated_delivery_days)).filter((value) => Number.isFinite(value) && value > 0);
+  const first = couriers[0]!;
+  return {
+    serviceable: true,
+    city: typeof first.city === "string" ? tidyPlaceName(first.city.trim()) : "",
+    state: typeof first.state === "string" ? tidyPlaceName(first.state.trim()) : "",
+    etaDays: days.length ? Math.min(...days) : null,
+  };
+}
+
+export async function checkPincodeServiceability(pin: string): Promise<PincodeCheck> {
+  const config = getShiprocketConfig();
+  if (!config) throw new ShiprocketError("PIN code check is not configured.", 503);
+  if (!/^\d{6}$/.test(pin)) throw new ShiprocketError("Enter a valid six-digit PIN code.", 400);
+
+  const hit = results.get(pin);
+  if (hit && hit.expiresAt > Date.now()) return hit.value;
+
+  const value = await lookup(config, pin);
+  if (results.size >= RESULT_CACHE_LIMIT) results.delete(results.keys().next().value!);
+  results.set(pin, { value, expiresAt: Date.now() + RESULT_TTL_MS });
+  return value;
+}

@@ -106,7 +106,7 @@ export async function HomePageContent({ settingsOverride, previewMode = false }:
           <div><h2 id="featured-title">{homeCopy.featuredTitle}</h2></div>
           <Link className="text-link" href="/shop">{homeCopy.featuredLinkLabel}</Link>
         </div>
-        <ProductGrid products={safeFeaturedProducts} listName="Home featured" previewMode={previewMode} />
+        <ProductGrid products={safeFeaturedProducts} listName="Home featured" previewMode={previewMode} eagerHoverImages />
       </section> : null}
 
       {visibility.homeAthletes ? <section className="squad-section artifact-team" id="team" aria-labelledby="team-title">

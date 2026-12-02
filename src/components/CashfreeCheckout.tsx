@@ -12,6 +12,11 @@ type DeliverySelection = { deliveryGroupId: string; deliveryOptionHandle: string
 type Buyer = { firstName: string; lastName: string; email: string; phone: string };
 type Address = { address1: string; address2: string; city: string; province: string; zip: string };
 type Quote = { amount: string; currencyCode: string };
+type PinStatus =
+  | { state: "idle" | "checking" | "unknown" }
+  | { state: "ok"; city: string; region: string; etaDays: number | null }
+  | { state: "unserviceable" };
+const pinNotServiceableMessage = "Sorry, we can't deliver to this PIN code yet.";
 type CheckoutField = keyof Buyer | keyof Address;
 type FieldErrors = Partial<Record<CheckoutField, string>>;
 
@@ -118,6 +123,17 @@ async function postJson(url: string, body: unknown) {
   return data;
 }
 
+function pinStatusNote(status: PinStatus) {
+  if (status.state === "checking") return <small className="cashfree-pin-status" role="status">Checking PIN code…</small>;
+  if (status.state === "unserviceable") return <small className="cashfree-pin-status cashfree-pin-status-bad" role="status">{pinNotServiceableMessage}</small>;
+  if (status.state === "ok") {
+    const place = [status.city, status.region].filter(Boolean).join(", ");
+    const eta = status.etaDays ? ` in about ${status.etaDays} ${status.etaDays === 1 ? "day" : "days"}` : "";
+    return <small className="cashfree-pin-status cashfree-pin-status-ok" role="status">{`We deliver${place ? ` to ${place}` : ""}${eta}.`}</small>;
+  }
+  return null;
+}
+
 export function CashfreeCheckout({ enabled, environment, productionSiteRequired, source }: {
   enabled: boolean;
   environment: CashfreeEnvironment | null;
@@ -135,6 +151,8 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
   const [message, setMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const attemptId = useRef<string | null>(null);
+  const [pinStatus, setPinStatus] = useState<PinStatus>({ state: "idle" });
+  const latestPin = useRef("");
   const selectedCount = useMemo(() => selections.filter((item) => item.deliveryOptionHandle).length, [selections]);
 
   function setFieldError(field: CheckoutField, error: string | undefined) {
@@ -205,6 +223,31 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     setQuote(null);
     setGroups([]);
     setSelections([]);
+    if (key === "zip") void checkPincode(value.trim());
+  }
+
+  async function checkPincode(pin: string) {
+    latestPin.current = pin;
+    if (!/^\d{6}$/.test(pin)) {
+      setPinStatus({ state: "idle" });
+      return;
+    }
+    setPinStatus({ state: "checking" });
+    try {
+      const result = await postJson("/api/shipping/pincode", { pin }) as { serviceable?: boolean; city?: string; state?: string; etaDays?: number | null };
+      if (latestPin.current !== pin) return;
+      if (result.serviceable === false) {
+        setPinStatus({ state: "unserviceable" });
+        return;
+      }
+      const city = result.city || "";
+      const region = result.state || "";
+      setPinStatus({ state: "ok", city, region, etaDays: result.etaDays ?? null });
+      setAddress((current) => current.zip === pin ? { ...current, city: current.city.trim() ? current.city : city, province: current.province.trim() ? current.province : region } : current);
+    } catch {
+      // The PIN check is a convenience: if it is unavailable, Shopify's delivery options still decide.
+      if (latestPin.current === pin) setPinStatus({ state: "unknown" });
+    }
   }
 
   function checkoutBody(deliverySelections?: DeliverySelection[]) {
@@ -226,6 +269,11 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     if (Object.keys(errors).length) {
       setMessage(checkoutDetailsError);
       focusFirstError(errors);
+      return;
+    }
+    if (pinStatus.state === "unserviceable") {
+      setMessage(pinNotServiceableMessage);
+      document.getElementById("cashfree-zip")?.focus();
       return;
     }
     setBusy(true);
@@ -325,7 +373,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
             <label className="cashfree-form-wide">Address line 2 <span>(optional)</span><input id="cashfree-address2" name="address2" autoComplete="address-line2" maxLength={200} aria-invalid={Boolean(fieldErrors.address2)} aria-describedby={fieldErrors.address2 ? "cashfree-address2-error" : undefined} onBlur={() => validateOnBlur("address2")} value={address.address2} onChange={(event) => updateAddress("address2", event.target.value)} />{fieldErrors.address2 ? <small className="cashfree-field-error" id="cashfree-address2-error">{fieldErrors.address2}</small> : null}</label>
             <label>City<input id="cashfree-city" name="city" required autoComplete="address-level2" maxLength={100} aria-invalid={Boolean(fieldErrors.city)} aria-describedby={fieldErrors.city ? "cashfree-city-error" : undefined} onBlur={() => validateOnBlur("city")} value={address.city} onChange={(event) => updateAddress("city", event.target.value)} />{fieldErrors.city ? <small className="cashfree-field-error" id="cashfree-city-error">{fieldErrors.city}</small> : null}</label>
             <label>State<input id="cashfree-province" name="province" required autoComplete="address-level1" maxLength={100} aria-invalid={Boolean(fieldErrors.province)} aria-describedby={fieldErrors.province ? "cashfree-province-error" : undefined} onBlur={() => validateOnBlur("province")} value={address.province} onChange={(event) => updateAddress("province", event.target.value)} />{fieldErrors.province ? <small className="cashfree-field-error" id="cashfree-province-error">{fieldErrors.province}</small> : null}</label>
-            <label>PIN code<input id="cashfree-zip" name="zip" required inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" aria-invalid={Boolean(fieldErrors.zip)} aria-describedby={fieldErrors.zip ? "cashfree-zip-error" : undefined} onBlur={() => validateOnBlur("zip")} value={address.zip} onChange={(event) => updateAddress("zip", event.target.value)} />{fieldErrors.zip ? <small className="cashfree-field-error" id="cashfree-zip-error">{fieldErrors.zip}</small> : null}</label>
+            <label>PIN code<input id="cashfree-zip" name="zip" required inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" aria-invalid={Boolean(fieldErrors.zip)} aria-describedby={fieldErrors.zip ? "cashfree-zip-error" : undefined} onBlur={() => validateOnBlur("zip")} value={address.zip} onChange={(event) => updateAddress("zip", event.target.value)} />{fieldErrors.zip ? <small className="cashfree-field-error" id="cashfree-zip-error">{fieldErrors.zip}</small> : pinStatusNote(pinStatus)}</label>
           </div>
           <button className="button button-outline" type="submit" disabled={busy}>{busy ? "Checking delivery…" : "CHECK DELIVERY OPTIONS"}</button>
         </form>

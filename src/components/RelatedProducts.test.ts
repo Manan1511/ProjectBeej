@@ -44,6 +44,7 @@ describe("related product presentation", () => {
     expect(markup).toContain("artifact-shop-grid");
     expect(markup).toContain("shop-product-card");
     expect(markup).toContain('data-hover-image-src="/assets/cheese-table.jpg"');
+    expect(markup).toContain("product-hover-photo");
     expect(markup).toContain(">ADD</button>");
     expect(markup).not.toContain("product-mascot");
     expect(markup).not.toContain("Add to bag +");

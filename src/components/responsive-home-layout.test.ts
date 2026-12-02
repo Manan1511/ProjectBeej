@@ -4,13 +4,16 @@ import { describe, expect, it } from "vitest";
 const globalStyles = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
 describe("responsive home layout", () => {
-  it("centers the ticker on its first item and gives the longest phrase enough room", () => {
+  it("keeps uniform spacing across every marquee phrase and separator dot", () => {
+    const benefits = globalStyles.match(/\.artifact-benefits\s*\{([^}]*)\}/)?.[1] ?? "";
     const track = globalStyles.match(/\.artifact-benefit-track\s*\{([^}]*)\}/)?.[1] ?? "";
     const item = globalStyles.match(/\.artifact-benefit-item\s*\{([^}]*)\}/)?.[1] ?? "";
 
-    expect(track).toMatch(/margin-left:\s*calc\(50vw\s*-\s*clamp\(142\.5px,\s*12\.5vw,\s*160px\)\)/);
-    expect(item).toMatch(/flex:\s*0\s+0\s+clamp\(285px,\s*25vw,\s*320px\)/);
-    expect(item).toMatch(/gap:\s*clamp\(28px,\s*3vw,\s*40px\)/);
+    expect(benefits).toMatch(/--benefit-gap:\s*clamp\(28px,\s*3vw,\s*40px\)/);
+    expect(track).toMatch(/margin-left:\s*0/);
+    expect(item).toMatch(/flex:\s*0\s+0\s+auto/);
+    expect(item).toMatch(/gap:\s*var\(--benefit-gap\)/);
+    expect(item).toMatch(/padding-inline-end:\s*var\(--benefit-gap\)/);
   });
 
   it("scales the mobile squad portraits to the same visual height", () => {
@@ -24,9 +27,12 @@ describe("responsive home layout", () => {
   });
 
   it("fades homepage product cards to their alternate image on hover", () => {
-    expect(globalStyles).toMatch(/\.artifact-featured \.product-card-image \.product-hover-photo\s*\{[^}]*opacity:\s*0/);
+    expect(globalStyles).toMatch(/\.artifact-featured \.product-card-image \.product-hover-photo\s*\{[^}]*display:\s*none[^}]*opacity:\s*0/);
+    expect(globalStyles).toMatch(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]*?\.artifact-featured \.product-card-image \.product-hover-photo\s*\{[^}]*display:\s*block/);
     expect(globalStyles).toMatch(/\.artifact-featured \.product-card-image:hover \.product-hover-photo\s*\{[^}]*opacity:\s*1/);
     expect(globalStyles).toMatch(/\.artifact-featured \.product-card-image:hover \.product-photo\s*\{[^}]*opacity:\s*0/);
+    expect(globalStyles).toMatch(/\.artifact-shop-grid \.product-card-image \.product-hover-photo\s*\{[^}]*display:\s*none[^}]*opacity:\s*0/);
+    expect(globalStyles).toMatch(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]*?\.artifact-shop-grid \.product-card-image \.product-hover-photo\s*\{[^}]*display:\s*block/);
   });
 
   it("aligns the homepage hero, team, and featured products to one desktop content frame", () => {

@@ -40,7 +40,7 @@ export async function AboutPageContent({ settingsOverride }: { settingsOverride?
   const visibility = content.visibility;
   return <main id="main-content" className="about-page artifact-about">
     <section className="about-hero artifact-about-hero" aria-labelledby="about-title">
-      <Image className="about-hero-image" src="/assets/seedlings.jpg" alt="Seedlings growing at different stages in rich soil" fill sizes="100vw" preload />
+      <Image className="about-hero-image" src="/assets/seedlings.jpg" alt="Seedlings growing at different stages in rich soil" fill sizes="100vw" quality={95} preload />
       <div className="about-hero-shade" />
       <div className="artifact-about-hero-copy artifact-about-content-align">
         <span className="eyebrow">{copy.heroEyebrow}</span>
@@ -65,7 +65,7 @@ export async function AboutPageContent({ settingsOverride }: { settingsOverride?
     </section> : null}
 
     {visibility.aboutSeedBanner ? <section className="artifact-about-seed-banner artifact-about-content-align" aria-labelledby="about-seed-title">
-      <Image src="/assets/sprout-single.jpg" alt="A young green sprout rising from rich soil" fill sizes="(max-width: 760px) 100vw, 90vw" />
+      <Image src="/assets/sprout-single.jpg" alt="A young green sprout rising from rich soil" fill sizes="(max-width: 760px) 100vw, 90vw" quality={90} loading="eager" />
       <div className="artifact-about-seed-shade" />
       <div className="artifact-about-seed-copy">
         <span className="eyebrow">{copy.seedEyebrow}</span>

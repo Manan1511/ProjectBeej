@@ -27,7 +27,7 @@ const product = (handle: string): BeejProduct => ({
   preview: false,
 });
 
-function findProductGrid(node: ReactNode): ReactElement<{ products: BeejProduct[] }> | undefined {
+function findProductGrid(node: ReactNode): ReactElement<{ products: BeejProduct[]; eagerHoverImages?: boolean }> | undefined {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findProductGrid(child);
@@ -37,9 +37,9 @@ function findProductGrid(node: ReactNode): ReactElement<{ products: BeejProduct[
   }
   if (!isValidElement(node)) return undefined;
 
-  const element = node as ReactElement<{ children?: ReactNode; products?: BeejProduct[] }>;
+  const element = node as ReactElement<{ children?: ReactNode; products?: BeejProduct[]; eagerHoverImages?: boolean }>;
   if (element.type === ProductGrid && element.props.products) {
-    return element as ReactElement<{ products: BeejProduct[] }>;
+    return element as ReactElement<{ products: BeejProduct[]; eagerHoverImages?: boolean }>;
   }
   return findProductGrid(element.props.children);
 }
@@ -132,6 +132,7 @@ describe("homepage featured product ordering", () => {
       "featured-a",
       "featured-b",
     ]);
+    expect(grid?.props.eagerHoverImages).toBe(true);
   });
 
   it("keeps hero rotation independent from the featured shelf selection", async () => {

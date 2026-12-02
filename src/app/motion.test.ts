@@ -56,9 +56,10 @@ describe("storefront motion", () => {
     expect(styles).toMatch(/\.artifact-benefits \.benefit-ribbon-group\s*\{[^}]*gap:\s*0[^}]*padding-inline:\s*0/);
   });
 
-  it("centers each marquee phrase in a fixed-width cell without adding a loop seam", () => {
-    expect(styles).toMatch(/\.artifact-benefit-item\s*\{[^}]*display:\s*flex[^}]*flex:\s*0 0 clamp\(285px,\s*25vw,\s*320px\)[^}]*gap:\s*clamp\(28px,\s*3vw,\s*40px\)/);
-    expect(styles).toMatch(/\.artifact-benefit-track\s*\{[^}]*margin-left:\s*calc\(50vw - clamp\(142\.5px,\s*12\.5vw,\s*160px\)\)/);
+  it("spaces every marquee phrase and separator dot uniformly without adding a loop seam", () => {
+    expect(styles).toMatch(/\.artifact-benefits\s*\{[^}]*--benefit-gap:\s*clamp\(28px,\s*3vw,\s*40px\)/);
+    expect(styles).toMatch(/\.artifact-benefit-item\s*\{[^}]*display:\s*flex[^}]*flex:\s*0 0 auto[^}]*gap:\s*var\(--benefit-gap\)[^}]*padding-inline-end:\s*var\(--benefit-gap\)/);
+    expect(styles).toMatch(/\.artifact-benefit-track\s*\{[^}]*margin-left:\s*0/);
     expect(styles).toMatch(/\.artifact-benefit-item i\s*\{[^}]*position:\s*static[^}]*flex:\s*0 0 6px/);
     expect(styles).toMatch(/\.artifact-benefits \.benefit-ribbon-group\s*\{[^}]*gap:\s*0[^}]*padding-inline:\s*0/);
   });

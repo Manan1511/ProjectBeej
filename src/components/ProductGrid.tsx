@@ -36,7 +36,7 @@ const shopHoverImageFallbacks: Record<string, string> = {
   "classic-makhana": "/assets/makhana-lotus.jpg",
 };
 
-function ProductCard({ product, listName, index, cartSnapshot, shopPresentation = false, previewMode = false }: { product: BeejProduct; listName: string; index: number; cartSnapshot: CartCoordinatorSnapshot; shopPresentation?: boolean; previewMode?: boolean }) {
+function ProductCard({ product, listName, index, cartSnapshot, shopPresentation = false, previewMode = false, eagerHoverImages = false }: { product: BeejProduct; listName: string; index: number; cartSnapshot: CartCoordinatorSnapshot; shopPresentation?: boolean; previewMode?: boolean; eagerHoverImages?: boolean }) {
   const [status, setStatus] = useState("");
   const [hoverImageRequested, setHoverImageRequested] = useState(false);
   const skin = skins[product.handle] || { tint: "#D6EBC8", mascot: "/assets/seed.png", player: product.productType };
@@ -51,6 +51,7 @@ function ProductCard({ product, listName, index, cartSnapshot, shopPresentation 
   const hoverImage = isHomeFeatured || shopPresentation
     ? product.images[1] || (shopHoverImageFallbacks[product.handle] ? { url: shopHoverImageFallbacks[product.handle], alt: "" } : undefined)
     : undefined;
+  const renderHoverImage = Boolean(hoverImage && (eagerHoverImages || hoverImageRequested));
   function changeCartQuantity(delta: number) {
     if (!firstAvailable || !ready) return;
     const changed = cartCoordinator.adjustQuantity(firstAvailable.id, delta, describeProductVariant(product, firstAvailable));
@@ -66,7 +67,7 @@ function ProductCard({ product, listName, index, cartSnapshot, shopPresentation 
       }}>
         {!isEditorialCard && !hoverImage ? <Image className="product-mascot" src={skin.mascot} alt="" fill sizes="(max-width: 760px) 50vw, 25vw" /> : null}
         {image ? <Image className="product-photo" src={image.url} alt={image.alt} fill sizes="(max-width: 760px) 50vw, 25vw" /> : null}
-        {hoverImage && hoverImageRequested ? <Image className="product-hover-photo" src={hoverImage.url} alt="" fill sizes="(max-width: 760px) 50vw, 25vw" /> : null}
+        {hoverImage && renderHoverImage ? <Image className="product-hover-photo" src={hoverImage.url} alt="" fill sizes="(max-width: 760px) 50vw, 25vw" /> : null}
         {!isEditorialCard ? <span className="product-player">{skin.player}</span> : null}
         {homeBadge ? <span className="home-product-badge">{homeBadge}</span> : null}
         {product.preview && !isEditorialCard ? <span className="draft-price-flag">Preview</span> : null}
@@ -151,7 +152,7 @@ function ProductFilterControl({ filterOptions, category, sort, onCategoryChange,
   );
 }
 
-export function ProductGrid({ products, filters = false, listName = "Product list", presentation = "default", toolbar, previewMode = false }: { products: BeejProduct[]; filters?: boolean; listName?: string; presentation?: "default" | "shop"; toolbar?: ReactNode; previewMode?: boolean }) {
+export function ProductGrid({ products, filters = false, listName = "Product list", presentation = "default", toolbar, previewMode = false, eagerHoverImages = false }: { products: BeejProduct[]; filters?: boolean; listName?: string; presentation?: "default" | "shop"; toolbar?: ReactNode; previewMode?: boolean; eagerHoverImages?: boolean }) {
   const [category, setCategory] = useState("All snacks");
   const [sort, setSort] = useState("featured");
   const cartSnapshot = useCartSnapshot(!previewMode);
@@ -201,7 +202,7 @@ export function ProductGrid({ products, filters = false, listName = "Product lis
         </div>
       ) : null}
       {productGridMessage ? <p className="product-grid-status form-message" role="status">{productGridMessage}</p> : null}
-      {shown.length ? <div className={presentation === "shop" ? "product-grid artifact-shop-grid" : "product-grid"}>{shown.map((product, index) => <ProductCard product={product} listName={listName} index={index + 1} cartSnapshot={cartSnapshot} shopPresentation={presentation === "shop"} previewMode={previewMode} key={product.id} />)}</div> : (
+      {shown.length ? <div className={presentation === "shop" ? "product-grid artifact-shop-grid" : "product-grid"}>{shown.map((product, index) => <ProductCard product={product} listName={listName} index={index + 1} cartSnapshot={cartSnapshot} shopPresentation={presentation === "shop"} previewMode={previewMode} eagerHoverImages={eagerHoverImages} key={product.id} />)}</div> : (
         <div className="empty-products"><Image src="/assets/seed.png" alt="" width={54} height={54} /><h2>The pantry is sprouting</h2><p>Products will appear here when they’re published in Shopify.</p></div>
       )}
     </>

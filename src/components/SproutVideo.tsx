@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 export const SPROUT_VIDEO_SRC = "/assets/seed-sprout-b22cdee8a635.mp4";
+export const SPROUT_VIDEO_POSTER = "/assets/seed-sprout-poster.jpg";
 export const SPROUT_VIDEO_DIMENSIONS = { width: 720, height: 1280 } as const;
 
 type SproutVideoPreferences = {
@@ -78,7 +79,7 @@ export function SproutVideo() {
           loop
           playsInline
           preload="none"
-          poster="/assets/sprout-single.jpg"
+          poster={SPROUT_VIDEO_POSTER}
           width={SPROUT_VIDEO_DIMENSIONS.width}
           height={SPROUT_VIDEO_DIMENSIONS.height}
           aria-hidden="true"

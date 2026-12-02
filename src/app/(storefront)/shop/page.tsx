@@ -25,7 +25,7 @@ export async function ShopPageContent({ searchParams, settingsOverride, previewM
   const copy = content.shopCopy;
   return <main id="main-content" className="artifact-shop">
     <section className="catalog-hero artifact-shop-hero" aria-labelledby="shop-title">
-      <Image src="/assets/leaves-dark.jpg" alt="" fill sizes="100vw" />
+      <Image src="/assets/leaves-dark.jpg" alt="" fill sizes="100vw" quality={90} preload />
       <div className="catalog-hero-shade" />
       <div className="catalog-hero-copy artifact-shop-copy">
         <div className="artifact-shop-heading"><span className="eyebrow">{copy.heroEyebrow}</span><h1 id="shop-title">{copy.heroTitle}</h1></div>
