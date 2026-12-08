@@ -269,14 +269,14 @@ export async function readCashfreeDraftQuote(id: string): Promise<CashfreeDraftQ
   if (!id.startsWith("gid://shopify/DraftOrder/") || id.length > 200) return null;
   const data = await adminGraphql<{ draftOrder?: Omit<CashfreeDraftQuote, "orderId" | "lineItems" | "appliedDiscountAmountSet"> & {
     customAttributes?: Array<{ key: string; value: string }>;
-    lineItems?: { nodes?: CashfreeDraftLine[] };
+    lineItems?: { nodes?: Array<Omit<CashfreeDraftLine, "variantId"> & { variant?: { id: string } | null }> };
     appliedDiscount?: { amountSet?: MoneyBag | null } | null;
   } | null }>(READ_DRAFT, { id });
   const draft = data.draftOrder;
   if (!draft) return null;
   const orderId = draft.state?.value ? parseCashfreeDraftState(draft.state.value)?.orderId : undefined;
   if (!orderId) return null;
-  return { ...draft, orderId, lineItems: draft.lineItems?.nodes || [], appliedDiscountAmountSet: draft.appliedDiscount?.amountSet || null };
+  return { ...draft, orderId, lineItems: (draft.lineItems?.nodes || []).map(({ variant, ...line }) => ({ ...line, variantId: variant?.id ?? null })), appliedDiscountAmountSet: draft.appliedDiscount?.amountSet || null };
 }
 
 export function parseCashfreeDraftState(value: string): CashfreeDraftState | null {
