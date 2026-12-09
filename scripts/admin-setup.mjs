@@ -39,9 +39,10 @@ function readHidden(prompt) {
 }
 
 function encodeEnvValue(key, value, source) {
-  const line = `${key}=${value}`;
+  // Next expands $VAR inside .env files, which would corrupt the scrypt$... hash, so escape every $.
+  const line = `${key}=${value.replaceAll("$", "\\$")}`;
   const pattern = new RegExp(`^${key}=.*$`, "m");
-  return pattern.test(source) ? source.replace(pattern, line) : `${source.replace(/(?:\r?\n)*$/, "")}\n${line}\n`;
+  return pattern.test(source) ? source.replace(pattern, () => line) :`${source.replace(/(?:\r?\n)*$/, "")}\n${line}\n`;
 }
 
 const password = await readHidden("Choose an admin owner password (12 to 128 characters): ");

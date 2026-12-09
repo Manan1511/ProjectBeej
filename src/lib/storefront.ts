@@ -561,6 +561,9 @@ function throwDeliveryErrors(errors: Array<{ message?: string }> | null | undefi
   if (errors?.length) throw new Error(errors[0]?.message || fallback);
 }
 
+/** Shopify's default rate is stored under its Hindi name; show the English word everywhere, including the saved order. */
+const DELIVERY_TITLE_OVERRIDES: Record<string, string> = { "मानक": "Standard" };
+
 function normalizeDeliveryQuote(cart: {
   id: string;
   totalQuantity: number;
@@ -572,7 +575,7 @@ function normalizeDeliveryQuote(cart: {
     id: group.id,
     options: group.deliveryOptions.map((option) => ({
       handle: option.handle,
-      title: option.title || "Delivery",
+      title: DELIVERY_TITLE_OVERRIDES[option.title?.trim() ?? ""] ?? (option.title || "Delivery"),
       description: option.description,
       amount: option.estimatedCost.amount,
       currencyCode: option.estimatedCost.currencyCode,

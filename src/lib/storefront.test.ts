@@ -133,6 +133,27 @@ describe("Shopify cart response mapping", () => {
     expect(addRequest.variables.addresses[0]?.address.deliveryAddress).not.toHaveProperty("province");
   });
 
+  it("shows Shopify's Hindi default rate name as Standard", async () => {
+    const cart = {
+      id: "gid://shopify/Cart/example",
+      totalQuantity: 1,
+      cost: { subtotalAmount: { amount: "299.00", currencyCode: "INR" }, totalAmount: { amount: "299.00", currencyCode: "INR" } },
+      deliveryGroups: { nodes: [{ id: "g1", deliveryOptions: [
+        { handle: "a", title: "मानक", description: "", estimatedCost: { amount: "379.0", currencyCode: "INR" } },
+        { handle: "b", title: "Express", description: null, estimatedCost: { amount: "500.0", currencyCode: "INR" } },
+      ] }] },
+    };
+    const responses = [{ data: { cart: { delivery: { addresses: [] } } } }, { data: { cartDeliveryAddressesAdd: { userErrors: [] } } }, { data: { cart } }];
+    let responseIndex = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(responses[responseIndex++]), { status: 200 })));
+
+    const quote = await getShopifyDeliveryOptions("gid://shopify/Cart/example?key=private", {
+      firstName: "A", lastName: "B", address1: "1 Test Lane", address2: "", city: "Surat", province: "Gujarat", countryCode: "IN", zip: "395007", phone: "+919999999999",
+    });
+
+    expect(quote.groups[0]?.options.map((option) => option.title)).toEqual(["Standard", "Express"]);
+  });
+
   it("sends the public Storefront token with Shopify's required header and marks catalog products live", async () => {
     vi.stubEnv("SHOPIFY_MODE", "live");
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { products: { nodes: [publishedShopifyProduct] } } }), { status: 200 }));
