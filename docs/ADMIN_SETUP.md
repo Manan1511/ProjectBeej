@@ -26,7 +26,7 @@ The editor’s initial values come from the current storefront defaults when no 
 
 - Edit Home, Shop, Our Story, or Shared content. Every editable field has a reset-to-default control.
 - Use section switches to include or remove optional sections. Turning off “Snacking is a sport” removes its full Home section and its layout spacing.
-- Choose and order up to four products for the Home featured shelf. Hero image rotation remains independent and uses the catalog.
+- Choose and order up to twelve products for the Home featured shelf. Four or fewer show as a grid; more scroll sideways. Hero image rotation remains independent and uses the catalog.
 - Save draft, then preview Home, Shop, or Our Story at desktop or mobile width. Preview links, cart actions, newsletter submission, and commerce tracking are disabled.
 - Publish shows the changed content areas before updating the live site. Public settings use the existing 60-second cache policy, and publishing invalidates the affected cache and routes.
 - Use the Shopify Admin shortcuts for catalog, order, and store settings work that this editor does not manage.

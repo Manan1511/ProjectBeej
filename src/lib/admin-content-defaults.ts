@@ -1,5 +1,8 @@
 import type { AdminContent } from "@/lib/admin-content-types";
 
+/** Most products the Home featured shelf can hold; the storefront scrolls sideways past four. */
+export const MAX_FEATURED_PRODUCTS = 12;
+
 export const DEFAULT_ADMIN_CONTENT: AdminContent = {
   contentVersion: 1,
   announcement: "Free shipping on orders above ₹499 🌱",

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { DEFAULT_ADMIN_CONTENT } from "@/lib/admin-content-defaults";
+import { DEFAULT_ADMIN_CONTENT, MAX_FEATURED_PRODUCTS } from "@/lib/admin-content-defaults";
 import type { AdminContent } from "@/lib/admin-content-types";
 import type { SiteVisibility } from "@/lib/types";
 
@@ -295,7 +295,7 @@ export function AdminDashboard({ shopifyAdminBase }: { shopifyAdminBase: string 
     if (selected.includes(handle)) {
       setDraft((current) => ({ ...current, featuredHandles: current.featuredHandles.filter((item) => item !== handle) }));
       setProductError("");
-    } else if (selected.length >= 4) setProductError("Choose no more than four featured products.");
+    } else if (selected.length >= MAX_FEATURED_PRODUCTS) setProductError(`Choose no more than ${MAX_FEATURED_PRODUCTS} featured products.`);
     else {
       setDraft((current) => ({ ...current, featuredHandles: [...current.featuredHandles, handle] }));
       setProductError("");
@@ -368,7 +368,7 @@ export function AdminDashboard({ shopifyAdminBase }: { shopifyAdminBase: string 
             <div className="admin-edit-group-heading"><h3>{group.title}</h3>{group.visibility ? <VisibilityToggle value={draft.visibility[group.visibility]} onChange={(value) => changeVisibility(group.visibility!, value)} onReset={() => resetVisibility(group.visibility!)} /> : null}</div>
             {group.fields?.length ? <div className="admin-fields-grid">{group.fields.map((field) => <TextField key={field.path} field={field} value={readPath(draft, field.path)} error={fieldErrors[field.path]} onChange={(value) => changeField(field.path, value)} onReset={() => changeField(field.path, readPath(DEFAULT_ADMIN_CONTENT, field.path))} />)}</div> : null}
             {activeTab === "home" && group.title === "Featured shelf" ? <div className="admin-featured-picker">
-              <div className="admin-featured-heading"><div><h4>Choose products</h4><p>Select and order up to four products for this shelf. Hero rotation uses the full catalog.</p></div><button type="button" className="admin-reset" onClick={resetFeatured}>Reset</button></div>
+              <div className="admin-featured-heading"><div><h4>Choose products</h4><p>Select and order up to {MAX_FEATURED_PRODUCTS} products for this shelf. Four or fewer show as a grid; more scroll sideways. Hero rotation uses the full catalog.</p></div><button type="button" className="admin-reset" onClick={resetFeatured}>Reset</button></div>
               {fieldErrors.featuredHandles ? <p className="admin-form-error" role="alert">{fieldErrors.featuredHandles}</p> : null}
               {productError ? <p className="admin-form-error" role="status">{productError}</p> : null}
               <div className="admin-featured-options">{products.map((product) => <label className={`admin-product-choice ${draft.featuredHandles.includes(product.handle) ? "is-selected" : ""}`} key={product.handle}>
@@ -384,7 +384,7 @@ export function AdminDashboard({ shopifyAdminBase }: { shopifyAdminBase: string 
                   <button type="button" aria-label={`Remove ${product?.title || handle}`} onClick={() => toggleProduct(handle)}>Remove</button>
                 </div></li>;
               })}</ol> : <p className="admin-muted-note">No products selected. The featured shelf will stay empty until you add one.</p>}
-              <span className="admin-form-count">{draft.featuredHandles.length}/4 selected</span>
+              <span className="admin-form-count">{draft.featuredHandles.length}/{MAX_FEATURED_PRODUCTS} selected</span>
             </div> : null}
           </section>)}
         </div>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export function AdminPreviewControls({ children, section, hasConflict }: { children: React.ReactNode; section: string; hasConflict: boolean }) {
+export function AdminPreviewControls({ page, section, hasConflict }: { page: string; section: string; hasConflict: boolean }) {
   const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
 
   return <main className="admin-preview-page">
@@ -14,10 +14,9 @@ export function AdminPreviewControls({ children, section, hasConflict }: { child
       </div>
     </div>
     {hasConflict ? <p className="admin-conflict-banner" role="status">Published content changed in Shopify. This saved draft is based on an older version.</p> : null}
-    <div className={`admin-preview-stage ${viewport === "mobile" ? "is-mobile" : "is-desktop"}`} onClickCapture={(event) => {
-      if (event.target instanceof Element && event.target.closest("a")) event.preventDefault();
-    }} onSubmitCapture={(event) => event.preventDefault()}>
-      <div className="admin-preview-site">{children}</div>
+    {/* A real frame, so the storefront's @media rules respond to the frame width exactly as they do on a phone. */}
+    <div className={`admin-preview-stage ${viewport === "mobile" ? "is-mobile" : "is-desktop"}`}>
+      <iframe className="admin-preview-frame" title={`${section} draft preview, ${viewport} width`} src={`/admin/preview-frame?page=${encodeURIComponent(page)}`} />
     </div>
   </main>;
 }

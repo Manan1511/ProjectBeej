@@ -10,6 +10,7 @@ import type { BeejProduct, SiteSettings } from "@/lib/types";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { escapeJsonLd } from "@/lib/product-feeds";
 import { contentFromSettings, mergeAdminContent, resolveAdminSiteSettings } from "@/lib/admin-content";
+import { MAX_FEATURED_PRODUCTS } from "@/lib/admin-content-defaults";
 
 export const metadata: Metadata = {
   title: { absolute: "Home | Project Beej" },
@@ -59,7 +60,7 @@ export async function HomePageContent({ settingsOverride, previewMode = false }:
   const settings = settingsOverride ? resolveAdminSiteSettings(settingsOverride) : data.settings;
   const content = contentFromSettings(settings);
   const effectiveSettings = mergeAdminContent(settings as Record<string, unknown>, content) as SiteSettings;
-  const featuredProducts = content.featuredHandles.flatMap((handle) => data.catalogProducts.filter((product) => product.handle === handle)).slice(0, 4);
+  const featuredProducts = content.featuredHandles.flatMap((handle) => data.catalogProducts.filter((product) => product.handle === handle)).slice(0, MAX_FEATURED_PRODUCTS);
   const safeFeaturedProducts = content.featuredHandles.length > 0 && featuredProducts.length === 0 ? data.catalogProducts.slice(0, 4) : featuredProducts;
   const homeCopy = effectiveSettings.homeCopy!;
   const visibility = effectiveSettings.visibility!;
@@ -106,7 +107,11 @@ export async function HomePageContent({ settingsOverride, previewMode = false }:
           <div><h2 id="featured-title">{homeCopy.featuredTitle}</h2></div>
           <Link className="text-link" href="/shop">{homeCopy.featuredLinkLabel}</Link>
         </div>
-        <ProductGrid products={safeFeaturedProducts} listName="Home featured" previewMode={previewMode} eagerHoverImages />
+        {safeFeaturedProducts.length > 4
+          ? <div className="featured-rail" role="region" aria-label="Featured products, scroll sideways for more" tabIndex={0}>
+            <ProductGrid products={safeFeaturedProducts} listName="Home featured" previewMode={previewMode} eagerHoverImages />
+          </div>
+          : <ProductGrid products={safeFeaturedProducts} listName="Home featured" previewMode={previewMode} eagerHoverImages />}
       </section> : null}
 
       {visibility.homeAthletes ? <section className="squad-section artifact-team" id="team" aria-labelledby="team-title">

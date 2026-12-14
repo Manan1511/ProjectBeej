@@ -7,6 +7,7 @@ import {
   parseAdminContent,
   stableContentHash,
 } from "./admin-content";
+import { MAX_FEATURED_PRODUCTS } from "./admin-content-defaults";
 
 describe("admin managed storefront content", () => {
   it("starts from the current storefront design with every optional section enabled", () => {
@@ -44,7 +45,7 @@ describe("admin managed storefront content", () => {
     });
   });
 
-  it("rejects duplicate or excessive featured product handles", () => {
+  it("rejects duplicate featured product handles", () => {
     const input = structuredClone(DEFAULT_ADMIN_CONTENT);
     input.featuredHandles = ["cheese", "cheese", "pudina", "peri-peri", "himalayan-salt-pepper"];
 
@@ -52,6 +53,16 @@ describe("admin managed storefront content", () => {
 
     expect(result.success).toBe(false);
     if (!result.success) expect(result.errors.featuredHandles).toBeTruthy();
+  });
+
+  it("accepts more than four featured products and trims anything beyond the shelf limit", () => {
+    const handles = (count: number) => Array.from({ length: count }, (_, index) => `snack-${index + 1}`);
+    const withHandles = (featuredHandles: string[]) => parseAdminContent({ ...structuredClone(DEFAULT_ADMIN_CONTENT), featuredHandles });
+
+    const five = withHandles(handles(5));
+    expect(five.success && five.data.featuredHandles).toEqual(handles(5));
+    const over = withHandles(handles(MAX_FEATURED_PRODUCTS + 3));
+    expect(over.success && over.data.featuredHandles).toEqual(handles(MAX_FEATURED_PRODUCTS));
   });
 
   it("produces a stable identity for the same content regardless of object key order", () => {

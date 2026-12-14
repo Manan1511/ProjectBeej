@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SiteSettings, SiteVisibility } from "@/lib/types";
-import { DEFAULT_ADMIN_CONTENT } from "@/lib/admin-content-defaults";
+import { DEFAULT_ADMIN_CONTENT, MAX_FEATURED_PRODUCTS } from "@/lib/admin-content-defaults";
 import type { AdminContent } from "@/lib/admin-content-types";
 
 export { DEFAULT_ADMIN_CONTENT };
@@ -100,7 +100,7 @@ export function contentFromSettings(settings: SiteSettings | Record<string, unkn
     instagramUrl: typeof value.instagramUrl === "string" ? value.instagramUrl.trim() : DEFAULT_ADMIN_CONTENT.instagramUrl,
     whatsappUrl: typeof value.whatsappUrl === "string" ? value.whatsappUrl.trim() : DEFAULT_ADMIN_CONTENT.whatsappUrl,
     featuredHandles: Array.isArray(value.featuredHandles) && value.featuredHandles.every((handle) => typeof handle === "string")
-      ? value.featuredHandles.slice(0, 4) as string[]
+      ? value.featuredHandles.slice(0, MAX_FEATURED_PRODUCTS) as string[]
       : [...DEFAULT_ADMIN_CONTENT.featuredHandles],
     visibility: Object.fromEntries(Object.entries(DEFAULT_ADMIN_CONTENT.visibility).map(([key, fallback]) => [key, typeof visibility[key] === "boolean" ? visibility[key] : fallback])) as Required<SiteVisibility>,
     homeCopy,
@@ -124,8 +124,8 @@ function validateTextFields(content: AdminContent, errors: Record<string, string
   if (content.contactEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(content.contactEmail)) errors.contactEmail = "Enter a valid contact email.";
   if (content.instagramUrl && !/^https:\/\/(?:www\.)?instagram\.com\/[A-Za-z0-9._-]+\/?$/.test(content.instagramUrl)) errors.instagramUrl = "Use a valid HTTPS Instagram profile URL.";
   if (content.whatsappUrl && !/^https:\/\/(?:wa\.me\/\d+|api\.whatsapp\.com\/send\?phone=\d+)(?:&[A-Za-z0-9_=-]+)*$/.test(content.whatsappUrl)) errors.whatsappUrl = "Use a valid HTTPS WhatsApp link.";
-  if (content.featuredHandles.length > 4 || new Set(content.featuredHandles).size !== content.featuredHandles.length || content.featuredHandles.some((handle) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(handle))) {
-    errors.featuredHandles = "Choose up to four different valid Shopify product handles.";
+  if (content.featuredHandles.length > MAX_FEATURED_PRODUCTS || new Set(content.featuredHandles).size !== content.featuredHandles.length || content.featuredHandles.some((handle) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(handle))) {
+    errors.featuredHandles = `Choose up to ${MAX_FEATURED_PRODUCTS} different valid Shopify product handles.`;
   }
 }
 
