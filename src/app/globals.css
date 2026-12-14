@@ -429,8 +429,22 @@ a { transition: color .18s ease; }
 .quantity-stepper button:active:not(:disabled) { transform: scale(.9); }
 .product-accordions summary, .faq-item button { transition: color .18s ease, background-color .18s ease; }
 .product-accordions summary:hover, .faq-item button:hover { color: var(--sage-dark); }
-.product-accordions summary::after { transition: transform .2s var(--ease-beej); }
-.product-accordions details[open] summary::after { transform: rotate(45deg); }
+.product-accordions { interpolate-size: allow-keywords; }
+.product-accordions summary { transition: color .18s ease, padding-left .24s var(--ease-beej); }
+.product-accordions summary:hover { padding-left: 5px; }
+.product-accordions summary::after { display: inline-block; transition: transform .32s var(--ease-beej), color .18s ease; }
+.product-accordions details[open] summary::after { content: "+"; transform: rotate(135deg); }
+.product-accordions details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size .34s var(--ease-beej), opacity .26s ease, content-visibility .34s allow-discrete; }
+.product-accordions details[open]::details-content { block-size: auto; opacity: 1; }
+@supports not selector(::details-content) {
+  .product-accordions details[open] > :not(summary) { animation: accordion-reveal .3s var(--ease-beej) both; }
+}
+@keyframes accordion-reveal { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.faq-item button span { display: inline-block; transition: transform .3s var(--ease-beej), color .18s ease; }
+.faq-item button[aria-expanded="true"] span { transform: rotate(135deg); color: var(--sage-dark); }
+.faq-answer { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows .32s var(--ease-beej), opacity .22s ease, visibility 0s linear .32s; }
+.faq-answer > div { min-height: 0; overflow: hidden; }
+.faq-answer.is-open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows .32s var(--ease-beej), opacity .26s ease .04s, visibility 0s; }
 .contact-card { transition: transform .25s var(--ease-beej), box-shadow .25s ease; }
 .contact-card:hover, .contact-card:focus-within { transform: translateY(-4px); box-shadow: 0 16px 30px rgb(50 57 32 / 12%); }
 .form-message:not(:empty) { animation: status-arrive .24s var(--ease-beej) both; }

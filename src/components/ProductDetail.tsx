@@ -137,7 +137,7 @@ export function ProductDetail({ product, faqs, reviews }: { product: BeejProduct
               <details><summary>Ingredients &amp; nutrition</summary><p>Verified ingredient and nutrition details will be added from the final product label.</p></details>
               <details><summary>Storage &amp; allergen information</summary><p>Check the product pack for the final storage and allergen information.</p></details>
               <details><summary>Frequently asked questions</summary>
-                {faqs.length ? <div className="faq-list">{faqs.map((faq, index) => <div className="faq-item" key={`${faq.question}-${index}`}><button type="button" aria-expanded={openFaq === index} onClick={() => setOpenFaq(openFaq === index ? null : index)}>{faq.question}<span aria-hidden="true">{openFaq === index ? "−" : "+"}</span></button>{openFaq === index ? <p>{faq.answer}</p> : null}</div>)}</div> : <p>Product questions will appear here once added in Shopify.</p>}
+                {faqs.length ? <div className="faq-list">{faqs.map((faq, index) => <div className="faq-item" key={`${faq.question}-${index}`}><button type="button" aria-expanded={openFaq === index} onClick={() => setOpenFaq(openFaq === index ? null : index)}>{faq.question}<span aria-hidden="true">+</span></button><div className={`faq-answer${openFaq === index ? " is-open" : ""}`}><div><p>{faq.answer}</p></div></div></div>)}</div> : <p>Product questions will appear here once added in Shopify.</p>}
               </details>
             </section>
           </div>
