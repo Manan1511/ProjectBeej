@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import type { CashfreeCheckoutSource, CashfreeEnvironment } from "@/lib/cashfree-core";
 import type { ShiprocketRate } from "@/lib/shiprocket";
+import type { AddressSuggestion } from "@/lib/geoapify-address";
+import { CheckoutAddressField } from "@/components/CheckoutAddressField";
 
 type DeliveryOption = { handle: string; title: string; description: string | null; amount: string; currencyCode: string };
 type DeliveryGroup = { id: string; options: DeliveryOption[] };
@@ -139,12 +141,13 @@ function pinStatusNote(status: PinStatus, carrierRatesEnabled: boolean) {
   return null;
 }
 
-export function CashfreeCheckout({ enabled, environment, productionSiteRequired, source, carrierRatesEnabled = false }: {
+export function CashfreeCheckout({ enabled, environment, productionSiteRequired, source, carrierRatesEnabled = false, addressSuggestionsEnabled = false }: {
   enabled: boolean;
   environment: CashfreeEnvironment | null;
   productionSiteRequired: boolean;
   source: CashfreeCheckoutSource;
   carrierRatesEnabled?: boolean;
+  addressSuggestionsEnabled?: boolean;
 }) {
   const router = useRouter();
   const [sdkReady, setSdkReady] = useState(false);
@@ -213,15 +216,16 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     setSelections([]);
   }
 
-  function updateAddress(key: keyof Address, value: string) {
-    const nextAddress = { ...address, [key]: value };
+  function applyAddress(nextAddress: Address, fields: Array<keyof Address>) {
     setAddress(nextAddress);
     setFieldErrors((current) => {
-      if (!current[key]) return current;
       const next = { ...current };
-      const error = validateField(key, buyer, nextAddress);
-      if (error) next[key] = error;
-      else delete next[key];
+      for (const field of fields) {
+        if (!current[field]) continue;
+        const error = validateField(field, buyer, nextAddress);
+        if (error) next[field] = error;
+        else delete next[field];
+      }
       return next;
     });
     clearFieldErrorSummary();
@@ -229,7 +233,25 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     setQuote(null);
     setGroups([]);
     setSelections([]);
-    if (key === "zip") void checkPincode(value.trim());
+    if (fields.includes("zip")) void checkPincode(nextAddress.zip.trim());
+  }
+
+  function updateAddress(key: keyof Address, value: string) {
+    applyAddress({ ...address, [key]: value }, [key]);
+  }
+
+  function selectAddress(suggestion: AddressSuggestion) {
+    const sameCity = !suggestion.city || suggestion.city.toLowerCase() === address.city.trim().toLowerCase();
+    const sameProvince = !suggestion.province || suggestion.province.toLowerCase() === address.province.trim().toLowerCase();
+    const samePin = !suggestion.zip || suggestion.zip === address.zip.trim();
+    const nextAddress = {
+      ...address,
+      address1: suggestion.address1,
+      city: suggestion.city ?? (sameProvince && samePin ? address.city : ""),
+      province: suggestion.province ?? (samePin ? address.province : ""),
+      zip: suggestion.zip ?? (sameCity && sameProvince ? address.zip : ""),
+    };
+    applyAddress(nextAddress, ["address1", "city", "province", "zip"]);
   }
 
   async function checkPincode(pin: string) {
@@ -391,7 +413,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
             <label>Last name<input id="cashfree-lastName" name="lastName" required autoComplete="family-name" maxLength={80} aria-invalid={Boolean(fieldErrors.lastName)} aria-describedby={fieldErrors.lastName ? "cashfree-lastName-error" : undefined} onBlur={() => validateOnBlur("lastName")} value={buyer.lastName} onChange={(event) => updateBuyer("lastName", event.target.value)} />{fieldErrors.lastName ? <small className="cashfree-field-error" id="cashfree-lastName-error">{fieldErrors.lastName}</small> : null}</label>
             <label>Email<input id="cashfree-email" name="email" required type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "cashfree-email-error" : undefined} onBlur={() => validateOnBlur("email")} value={buyer.email} onChange={(event) => updateBuyer("email", event.target.value)} />{fieldErrors.email ? <small className="cashfree-field-error" id="cashfree-email-error">{fieldErrors.email}</small> : null}</label>
             <label>Mobile number<input id="cashfree-phone" name="phone" required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={18} placeholder="10-digit mobile number" aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "cashfree-phone-error" : undefined} onBlur={() => validateOnBlur("phone")} value={buyer.phone} onChange={(event) => updateBuyer("phone", event.target.value)} />{fieldErrors.phone ? <small className="cashfree-field-error" id="cashfree-phone-error">{fieldErrors.phone}</small> : null}</label>
-            <label className="cashfree-form-wide">Address line 1<input id="cashfree-address1" name="address1" required autoComplete="address-line1" maxLength={200} aria-invalid={Boolean(fieldErrors.address1)} aria-describedby={fieldErrors.address1 ? "cashfree-address1-error" : undefined} onBlur={() => validateOnBlur("address1")} value={address.address1} onChange={(event) => updateAddress("address1", event.target.value)} />{fieldErrors.address1 ? <small className="cashfree-field-error" id="cashfree-address1-error">{fieldErrors.address1}</small> : null}</label>
+            <CheckoutAddressField enabled={addressSuggestionsEnabled} disabled={busy} source={source} value={address.address1} error={fieldErrors.address1} onChange={(value) => updateAddress("address1", value)} onBlur={() => validateOnBlur("address1")} onSelect={selectAddress} />
             <label className="cashfree-form-wide">Address line 2 <span>(optional)</span><input id="cashfree-address2" name="address2" autoComplete="address-line2" maxLength={200} aria-invalid={Boolean(fieldErrors.address2)} aria-describedby={fieldErrors.address2 ? "cashfree-address2-error" : undefined} onBlur={() => validateOnBlur("address2")} value={address.address2} onChange={(event) => updateAddress("address2", event.target.value)} />{fieldErrors.address2 ? <small className="cashfree-field-error" id="cashfree-address2-error">{fieldErrors.address2}</small> : null}</label>
             <label>City<input id="cashfree-city" name="city" required autoComplete="address-level2" maxLength={100} aria-invalid={Boolean(fieldErrors.city)} aria-describedby={fieldErrors.city ? "cashfree-city-error" : undefined} onBlur={() => validateOnBlur("city")} value={address.city} onChange={(event) => updateAddress("city", event.target.value)} />{fieldErrors.city ? <small className="cashfree-field-error" id="cashfree-city-error">{fieldErrors.city}</small> : null}</label>
             <label>State<input id="cashfree-province" name="province" required autoComplete="address-level1" maxLength={100} aria-invalid={Boolean(fieldErrors.province)} aria-describedby={fieldErrors.province ? "cashfree-province-error" : undefined} onBlur={() => validateOnBlur("province")} value={address.province} onChange={(event) => updateAddress("province", event.target.value)} />{fieldErrors.province ? <small className="cashfree-field-error" id="cashfree-province-error">{fieldErrors.province}</small> : null}</label>

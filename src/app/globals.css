@@ -1648,6 +1648,14 @@ a { transition: color .18s ease; }
 .cashfree-form-grid input:focus, .cashfree-delivery-options select:focus { border-color: var(--sage-dark); outline: 3px solid rgb(196 209 155 / 30%); }
 .cashfree-form-grid input[aria-invalid="true"] { border-color: #a13f2b; }
 .cashfree-form-grid input[aria-invalid="true"]:focus { outline-color: rgb(161 63 43 / 18%); }
+.cashfree-address-field { display: grid; gap: 7px; min-width: 0; }
+.cashfree-address-control { position: relative; }
+.cashfree-address-suggestions { position: absolute; z-index: 4; inset: calc(100% + 4px) 0 auto; margin: 0; padding: 4px; max-height: 232px; overflow-y: auto; overscroll-behavior: contain; list-style: none; border: 1px solid #c9c4b3; border-radius: 11px; background: #fffefa; box-shadow: 0 8px 24px rgb(35 42 21 / 14%); }
+.cashfree-address-suggestions li { display: grid; align-items: center; min-height: 44px; padding: 8px 10px; border-radius: 7px; cursor: pointer; color: var(--olive-deep); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.cashfree-address-suggestions li:hover, .cashfree-address-suggestions li[aria-selected="true"] { background: rgb(196 209 155 / 35%); }
+.cashfree-address-status, .cashfree-address-credit { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.cashfree-address-status:empty { position: absolute; }
+.cashfree-address-credit a { text-decoration: underline; text-underline-offset: 2px; }
 .cashfree-field-error { color: #a13f2b; font-size: 12px; font-weight: 500; line-height: 1.4; }
 .cashfree-pin-status { color: var(--olive-deep); font-size: 12px; font-weight: 500; line-height: 1.4; }
 .cashfree-pin-status-bad { color: #a13f2b; }

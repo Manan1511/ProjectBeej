@@ -123,6 +123,12 @@ If a production payment is captured but Shopify is temporarily unavailable, the 
 
 Set `SHOPIFY_SHIPPING_CONFIGURED=1` only after the Shopify shipping profile has been checked. This flag affects fallback checkout copy.
 
+#### Checkout address suggestions
+
+Create a Geoapify project and set its key as `GEOAPIFY_API_KEY` in the server environment. Use `.env.local` locally and the Netlify **Functions** scope for production. [Geoapify project setup](https://www.geoapify.com/get-started-with-maps-api/)
+
+Cashfree checkout sends the text typed in Address line 1 to Geoapify for Indian address suggestions. Selecting a suggestion fills the address, city, state, and PIN where available. The fields remain editable and the customer can enter the address manually if suggestions are unavailable. Verify common delivery addresses in sandbox after configuring the key.
+
 #### Shiprocket live rates
 
 1. Keep `SHIPROCKET_CHECKOUT_RATES=0` until the package measurements are ready. Set `SHIPROCKET_API_EMAIL`, `SHIPROCKET_API_PASSWORD`, and `SHIPROCKET_PICKUP_PINCODE` in the server environment.

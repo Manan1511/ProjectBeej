@@ -186,13 +186,13 @@ export async function finishRefundPoll(input: { refundGid: string; leaseToken: s
   return data === true;
 }
 
-export async function consumeDurableRateLimit(bucketKey: string): Promise<boolean> {
+export async function consumeDurableRateLimit(bucketKey: string, { limit = 5, windowSeconds = 60 }: { limit?: number; windowSeconds?: number } = {}): Promise<boolean> {
   const { data, error } = await trackingDatabase().rpc("tracking_consume_rate_limit", {
     p_bucket_key: bucketKey,
-    p_limit: 5,
-    p_window_seconds: 60,
+    p_limit: limit,
+    p_window_seconds: windowSeconds,
   });
-  if (error) throw new Error("Newsletter rate limit is unavailable.");
+  if (error) throw new Error("Rate limit is unavailable.");
   return data === true;
 }
 
