@@ -61,7 +61,19 @@ async function getToken(config: ShiprocketConfig, forceRefresh = false): Promise
   return login(config);
 }
 
-type Courier = { city?: unknown; state?: unknown; estimated_delivery_days?: unknown };
+type Courier = {
+  city?: unknown;
+  state?: unknown;
+  estimated_delivery_days?: unknown;
+  etd_hours?: unknown;
+  courier_company_id?: unknown;
+  courier_name?: unknown;
+  rate?: unknown;
+  blocked?: unknown;
+};
+
+export type ShiprocketParcel = { weightKg: number; lengthCm: number; widthCm: number; heightCm: number };
+export type ShiprocketRate = { courierId: number; title: string; amount: string; etaHours: number };
 
 // Shiprocket returns places as "DELHI", "surat" or "Gujarat" depending on the record.
 function tidyPlaceName(value: string) {
@@ -70,21 +82,29 @@ function tidyPlaceName(value: string) {
     : value;
 }
 
-async function lookup(config: ShiprocketConfig, pin: string, forceRefresh = false): Promise<PincodeCheck> {
+async function lookupCouriers(config: ShiprocketConfig, query: URLSearchParams, forceRefresh = false): Promise<Courier[]> {
   const token = await getToken(config, forceRefresh);
-  const query = new URLSearchParams({
-    pickup_postcode: config.pickupPincode,
-    delivery_postcode: pin,
-    weight: String(config.weightKg),
-    cod: "0",
-  });
   const response = await shiprocketFetch(`${SHIPROCKET_API}/courier/serviceability/?${query}`, { headers: { Authorization: `Bearer ${token}` } });
-  if (response.status === 401 && !forceRefresh) return lookup(config, pin, true);
+  if (response.status === 401 && !forceRefresh) return lookupCouriers(config, query, true);
   const body = await response.json().catch(() => null) as { status?: unknown; data?: { available_courier_companies?: Courier[] } } | null;
   // Shiprocket answers "no courier for this route" with HTTP 200 and status 404 in the body.
-  if (body?.status === 404) return { serviceable: false };
+  if (response.ok && body?.status === 404) return [];
   const couriers = body?.data?.available_courier_companies;
   if (!response.ok || body?.status !== 200 || !Array.isArray(couriers)) throw new ShiprocketError("Shiprocket could not check this PIN code.", 502);
+  return couriers.filter((courier) => courier && typeof courier === "object");
+}
+
+function prepaidQuery(config: ShiprocketConfig, pin: string, weightKg: number) {
+  return new URLSearchParams({
+    pickup_postcode: config.pickupPincode,
+    delivery_postcode: pin,
+    weight: String(weightKg),
+    cod: "0",
+  });
+}
+
+async function lookup(config: ShiprocketConfig, pin: string): Promise<PincodeCheck> {
+  const couriers = await lookupCouriers(config, prepaidQuery(config, pin, config.weightKg));
   if (!couriers.length) return { serviceable: false };
 
   const days = couriers.map((courier) => Number(courier.estimated_delivery_days)).filter((value) => Number.isFinite(value) && value > 0);
@@ -95,6 +115,39 @@ async function lookup(config: ShiprocketConfig, pin: string, forceRefresh = fals
     state: typeof first.state === "string" ? tidyPlaceName(first.state.trim()) : "",
     etaDays: days.length ? Math.min(...days) : null,
   };
+}
+
+function positiveNumber(value: unknown): number {
+  if (typeof value !== "number" && (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value.trim()))) return 0;
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
+export async function quoteFastestShiprocketRate(pin: string, parcel: ShiprocketParcel): Promise<ShiprocketRate> {
+  const config = getShiprocketConfig();
+  if (!config) throw new ShiprocketError("Delivery rates are temporarily unavailable. Try again shortly.", 503);
+  if (!/^\d{6}$/.test(pin)) throw new ShiprocketError("Enter a valid six-digit PIN code.", 400);
+  const query = prepaidQuery(config, pin, parcel.weightKg);
+  query.set("length", String(parcel.lengthCm));
+  query.set("breadth", String(parcel.widthCm));
+  query.set("height", String(parcel.heightCm));
+  const couriers = await lookupCouriers(config, query);
+  if (!couriers.length) throw new ShiprocketError("We can't deliver this order to that PIN code. Try another address.", 422);
+
+  const rates = couriers.flatMap((courier) => {
+    const courierId = positiveNumber(courier.courier_company_id);
+    const title = typeof courier.courier_name === "string" ? courier.courier_name.trim().slice(0, 255) : "";
+    const price = positiveNumber(courier.rate);
+    const paise = Math.round(price * 100);
+    const etaHours = positiveNumber(courier.etd_hours) || 24 * positiveNumber(courier.estimated_delivery_days);
+    if (courier.blocked === true || Number(courier.blocked) === 1 || !Number.isSafeInteger(courierId) || !courierId
+      || !title || !Number.isSafeInteger(paise) || !paise || !etaHours || !Number.isFinite(etaHours)) return [];
+    return [{ courierId, title, paise, etaHours }];
+  }).sort((a, b) => a.etaHours - b.etaHours || a.paise - b.paise || a.courierId - b.courierId);
+
+  const fastest = rates[0];
+  if (!fastest) throw new ShiprocketError("No delivery quote is available for this order. Try again shortly.", 502);
+  return { courierId: fastest.courierId, title: fastest.title, amount: (fastest.paise / 100).toFixed(2), etaHours: fastest.etaHours };
 }
 
 export async function checkPincodeServiceability(pin: string): Promise<PincodeCheck> {

@@ -2,6 +2,7 @@ import "server-only";
 import { cashfreeAmountMatches, type CashfreeEnvironment } from "@/lib/cashfree-core";
 import { getShopifyAdminAccessToken, getShopifyAdminStoreDomain } from "@/lib/shopify-admin-auth";
 import type { ShopifyCart } from "@/lib/types";
+import type { ShiprocketRate } from "@/lib/shiprocket";
 import type { ShopifyCheckoutAddress, ShopifyDeliveryCartQuote, ShopifyDeliveryOption } from "@/lib/storefront";
 
 type ShopifyGraphqlError = { message?: string };
@@ -28,6 +29,7 @@ export type CashfreeDraftState = {
   paymentId?: string;
   extraPaymentIds: string[];
   shopifyOrderId?: string;
+  shiprocketCourierId?: number;
 };
 
 export type CashfreeDraftLine = {
@@ -149,30 +151,114 @@ function selectedShipping(
 
 const CREATE_DRAFT = `mutation BeejCashfreeDraft($input: DraftOrderInput!) {
   draftOrderCreate(input: $input) {
-    draftOrder { id name ready currencyCode presentmentCurrencyCode totalPriceSet { shopMoney { amount currencyCode } presentmentMoney { amount currencyCode } } }
+    draftOrder {
+      id name ready presentmentCurrencyCode
+      totalPriceSet { presentmentMoney { amount currencyCode } }
+      totalShippingPriceSet { presentmentMoney { amount currencyCode } }
+    }
     userErrors { field message }
   }
 }`;
 
-export async function createCashfreeDraftQuote(input: {
+type DraftCheckoutDetails = {
   cart: ShopifyCart;
-  deliveryQuote: ShopifyDeliveryCartQuote;
-  deliverySelections: Array<{ deliveryGroupId: string; deliveryOptionHandle: string }>;
   address: ShopifyCheckoutAddress;
   buyer: CashfreeCheckoutBuyer;
+};
+
+function draftCheckoutInput({ cart, address, buyer }: DraftCheckoutDetails, shipping: { title: string; amount: string; currencyCode: string }) {
+  if (cart.totalQuantity < 1 || cart.lines.length < 1 || cart.lines.length > 20) {
+    throw new ShopifyCashfreeError("Your bag is empty or could not be read.", 409);
+  }
+  if (shipping.currencyCode !== "INR" || cart.cost.totalAmount.currencyCode !== "INR") {
+    throw new ShopifyCashfreeError("Cashfree checkout supports INR orders only.", 422);
+  }
+  const mailingAddress = {
+    firstName: address.firstName,
+    lastName: address.lastName,
+    address1: address.address1,
+    ...(address.address2 ? { address2: address.address2 } : {}),
+    city: address.city,
+    province: address.province,
+    ...(address.provinceCode ? { provinceCode: address.provinceCode } : {}),
+    countryCode: "IN",
+    zip: address.zip,
+    phone: address.phone || buyer.phone,
+  };
+  return {
+    email: buyer.email,
+    phone: mailingAddress.phone,
+    shippingAddress: mailingAddress,
+    billingAddress: mailingAddress,
+    presentmentCurrencyCode: "INR",
+    acceptAutomaticDiscounts: true,
+    allowDiscountCodesInCheckout: false,
+    lineItems: cart.lines.map((line) => ({ variantId: line.merchandise.id, quantity: line.quantity })),
+    shippingLine: {
+      title: shipping.title || "Delivery",
+      priceWithCurrency: { amount: shipping.amount, currencyCode: shipping.currencyCode },
+    },
+  };
+}
+
+function validatePaymentTotal(total: Money | undefined): number {
+  const totalAmount = amount(total?.amount);
+  if (total?.currencyCode !== "INR" || totalAmount < 1 || totalAmount > 1_000_000 || !Number.isFinite(totalAmount)) {
+    throw new ShopifyCashfreeError("This order amount is outside Cashfree's supported limits.", 422);
+  }
+  return totalAmount;
+}
+
+function assertCarrierCharge(totalShipping: Money | undefined, shipping: ShiprocketRate) {
+  if (!totalShipping || !sameMoney(totalShipping, { amount: shipping.amount, currencyCode: "INR" })) {
+    throw new ShopifyCashfreeError("We couldn't confirm the carrier delivery charge. Check delivery again before paying.", 409);
+  }
+}
+
+export async function calculateCashfreeShiprocketTotal(details: DraftCheckoutDetails, shipping: ShiprocketRate) {
+  const data = await adminGraphql<{ draftOrderCalculate: {
+    calculatedDraftOrder: { totalPriceSet: MoneyBag; totalShippingPriceSet: MoneyBag } | null;
+    userErrors: Array<{ message: string }>;
+  } }>(`mutation BeejCarrierCheckoutTotal($input: DraftOrderInput!) {
+    draftOrderCalculate(input: $input) {
+      calculatedDraftOrder {
+        totalPriceSet { presentmentMoney { amount currencyCode } }
+        totalShippingPriceSet { presentmentMoney { amount currencyCode } }
+      }
+      userErrors { message }
+    }
+  }`, { input: draftCheckoutInput(details, { ...shipping, currencyCode: "INR" }) });
+  const draft = data.draftOrderCalculate?.calculatedDraftOrder;
+  if (data.draftOrderCalculate?.userErrors?.length || !draft) {
+    throw new ShopifyCashfreeError("We couldn't calculate this order total. Check your delivery details and try again.", 422);
+  }
+  assertCarrierCharge(draft.totalShippingPriceSet.presentmentMoney, shipping);
+  return validatePaymentTotal(draft.totalPriceSet.presentmentMoney);
+}
+
+export type DraftDelivery =
+  | { deliveryQuote: ShopifyDeliveryCartQuote; deliverySelections: Array<{ deliveryGroupId: string; deliveryOptionHandle: string }> }
+  | { carrierShipping: ShiprocketRate; expectedTotal: number };
+
+export async function createCashfreeDraftQuote(input: DraftCheckoutDetails & DraftDelivery & {
   orderId: string;
   environment: CashfreeEnvironment;
   source: "bag" | "buy-now";
 }): Promise<{ id: string; amount: number; currencyCode: string; name: string }> {
-  if (input.cart.totalQuantity < 1 || input.cart.lines.length < 1 || input.cart.lines.length > 20) {
-    throw new ShopifyCashfreeError("Your bag is empty or could not be read.", 409);
-  }
-  if (input.deliveryQuote.cartId !== input.cart.id || input.deliveryQuote.totalQuantity !== input.cart.totalQuantity) {
-    throw new ShopifyCashfreeError("Your bag changed. Refresh checkout before paying.", 409);
-  }
-  const shipping = selectedShipping(input.deliveryQuote, input.deliverySelections);
-  if (shipping.currencyCode !== "INR" || input.deliveryQuote.total.currencyCode !== "INR" || input.cart.cost.totalAmount.currencyCode !== "INR") {
-    throw new ShopifyCashfreeError("Cashfree checkout supports INR orders only.", 422);
+  let shipping: { title: string; amount: string; currencyCode: string };
+  let expectedTotal: number;
+  if ("carrierShipping" in input) {
+    shipping = { ...input.carrierShipping, currencyCode: "INR" };
+    expectedTotal = input.expectedTotal;
+  } else {
+    const { deliveryQuote, deliverySelections, cart } = input;
+    if (deliveryQuote.cartId !== cart.id || deliveryQuote.totalQuantity !== cart.totalQuantity) {
+      throw new ShopifyCashfreeError("Your bag changed. Refresh checkout before paying.", 409);
+    }
+    if (deliveryQuote.total.currencyCode !== "INR") throw new ShopifyCashfreeError("Cashfree checkout supports INR orders only.", 422);
+    const selected = selectedShipping(deliveryQuote, deliverySelections);
+    shipping = { ...selected, amount: selected.amount.toFixed(2) };
+    expectedTotal = amount(deliveryQuote.total.amount);
   }
   const quoteState: CashfreeDraftState = {
     version: 1,
@@ -183,39 +269,17 @@ export async function createCashfreeDraftQuote(input: {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     extraPaymentIds: [],
-  };
-  const address = {
-    firstName: input.address.firstName,
-    lastName: input.address.lastName,
-    address1: input.address.address1,
-    ...(input.address.address2 ? { address2: input.address.address2 } : {}),
-    city: input.address.city,
-    province: input.address.province,
-    ...(input.address.provinceCode ? { provinceCode: input.address.provinceCode } : {}),
-    countryCode: "IN",
-    zip: input.address.zip,
-    phone: input.address.phone || input.buyer.phone,
+    ...("carrierShipping" in input ? { shiprocketCourierId: input.carrierShipping.courierId } : {}),
   };
 
   const data = await adminGraphql<{
     draftOrderCreate?: {
-      draftOrder?: { id: string; name: string; ready: boolean; currencyCode: string; presentmentCurrencyCode: string; totalPriceSet: MoneyBag } | null;
+      draftOrder?: { id: string; name: string; ready: boolean; presentmentCurrencyCode: string; totalPriceSet: MoneyBag; totalShippingPriceSet: MoneyBag } | null;
       userErrors?: Array<{ message: string }>;
     } | null;
   }>(CREATE_DRAFT, {
     input: {
-      email: input.buyer.email,
-      phone: input.address.phone || input.buyer.phone,
-      shippingAddress: address,
-      billingAddress: address,
-      presentmentCurrencyCode: "INR",
-      acceptAutomaticDiscounts: true,
-      allowDiscountCodesInCheckout: false,
-      lineItems: input.cart.lines.map((line) => ({ variantId: line.merchandise.id, quantity: line.quantity })),
-      shippingLine: {
-        title: shipping.title || "Delivery",
-        priceWithCurrency: { amount: shipping.amount.toFixed(2), currencyCode: shipping.currencyCode },
-      },
+      ...draftCheckoutInput(input, shipping),
       customAttributes: [
         { key: "beej_cashfree_order_id", value: input.orderId },
         { key: "beej_checkout_source", value: input.source },
@@ -230,14 +294,18 @@ export async function createCashfreeDraftQuote(input: {
   const draft = result?.draftOrder;
   if (!draft?.id || !draft.ready) throw new ShopifyCashfreeError("Shopify has not finished calculating this order. Refresh and try again.", 409);
 
-  const cartAmount = amount(input.deliveryQuote.total.amount);
-  const draftAmount = amount(draft.totalPriceSet.presentmentMoney.amount);
-  if (draft.presentmentCurrencyCode !== "INR" || draft.totalPriceSet.presentmentMoney.currencyCode !== "INR" || !cashfreeAmountMatches(cartAmount, draftAmount)) {
-    throw new ShopifyCashfreeError("Shopify's final total did not match the cart estimate. Refresh checkout before paying.", 409);
+  try {
+    if ("carrierShipping" in input) assertCarrierCharge(draft.totalShippingPriceSet?.presentmentMoney, input.carrierShipping);
+    const total = draft.totalPriceSet.presentmentMoney;
+    const draftAmount = validatePaymentTotal(total);
+    if (draft.presentmentCurrencyCode !== "INR" || !cashfreeAmountMatches(expectedTotal, draftAmount)) {
+      throw new ShopifyCashfreeError("The order total changed. Check delivery again before paying.", 409);
+    }
+    return { id: draft.id, amount: draftAmount, currencyCode: total.currencyCode, name: draft.name };
+  } catch (error) {
+    try { await deleteCashfreeDraftQuote(draft.id); } catch { /* The unused draft remains unpaid. */ }
+    throw error;
   }
-  if (!Number.isFinite(draftAmount) || draftAmount < 1 || draftAmount > 1_000_000) throw new ShopifyCashfreeError("This order amount is outside Cashfree's supported limits.", 422);
-
-  return { id: draft.id, amount: draftAmount, currencyCode: draft.totalPriceSet.presentmentMoney.currencyCode, name: draft.name };
 }
 
 export async function deleteCashfreeDraftQuote(id: string): Promise<void> {
@@ -290,6 +358,7 @@ export function parseCashfreeDraftState(value: string): CashfreeDraftState | nul
       || (environment !== "sandbox" && environment !== "production")
       || !Array.isArray(extraPaymentIds) || extraPaymentIds.some((id) => typeof id !== "string" || !/^\d{1,32}$/.test(id))
       || (state.paymentId !== undefined && (typeof state.paymentId !== "string" || !/^\d{1,32}$/.test(state.paymentId)))
+      || (state.shiprocketCourierId !== undefined && (!Number.isSafeInteger(state.shiprocketCourierId) || state.shiprocketCourierId < 1))
       || typeof state.createdAt !== "string" || typeof state.updatedAt !== "string") return null;
     return { ...state, environment, extraPaymentIds: [...new Set(extraPaymentIds)] } as CashfreeDraftState;
   } catch {
@@ -329,7 +398,8 @@ export function cashfreeDraftMatchesCheckout(existing: CashfreeDraftQuote, curre
   const existingState = parseCashfreeDraftState(existing.state.value);
   const currentState = parseCashfreeDraftState(current.state.value);
   if (!existingState || !currentState || existingState.status !== "awaiting_payment" || currentState.status !== "awaiting_payment"
-    || existingState.source !== currentState.source || existingState.environment !== currentState.environment) return false;
+    || existingState.source !== currentState.source || existingState.environment !== currentState.environment
+    || existingState.shiprocketCourierId !== currentState.shiprocketCourierId) return false;
 
   const zeroINR = { amount: "0", currencyCode: "INR" };
   if (normalized(existing.email) !== normalized(current.email)
@@ -515,6 +585,7 @@ function buildCashfreeOrderInput(
   });
   const shippingLine = draft.shippingLine ? [{
     title: draft.shippingLine.title,
+    ...(draftState.shiprocketCourierId ? { source: "Shiprocket", code: String(draftState.shiprocketCourierId) } : {}),
     priceSet: {
       shopMoney: { amount: draft.shippingLine.discountedPriceSet.shopMoney.amount, currencyCode: "INR" },
       presentmentMoney: { amount: draft.shippingLine.discountedPriceSet.presentmentMoney.amount, currencyCode: "INR" },

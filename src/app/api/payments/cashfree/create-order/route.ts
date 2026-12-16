@@ -4,12 +4,13 @@ import { readStoredBuyNowCartId, readStoredCartId } from "@/lib/cart-cookie";
 import { CashfreeError, cashfreeAmountMatches, cashfreeCheckoutConfigured, createCashfreeOrderId, getCashfreeConfig, type CashfreeOrder } from "@/lib/cashfree-core";
 import { createCashfreeOrder, getCashfreeOrder } from "@/lib/cashfree";
 import { cashfreeCreateOrderSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson, resolveCashfreeRequestOrigin } from "@/lib/cashfree-checkout-handler";
-import { cashfreeDraftMatchesCheckout, createCashfreeDraftQuote, deleteCashfreeDraftQuote, readCashfreeDraftQuote, ShopifyCashfreeError } from "@/lib/cashfree-shopify";
+import { cashfreeDraftMatchesCheckout, createCashfreeDraftQuote, deleteCashfreeDraftQuote, readCashfreeDraftQuote, ShopifyCashfreeError, type DraftDelivery } from "@/lib/cashfree-shopify";
 import { storeCashfreeCheckoutSession } from "@/lib/cashfree-session";
 import { requestBuyerIp } from "@/lib/request-ip";
 import { getShopifyCart, getShopifyDeliveryOptions, selectShopifyDeliveryOptions, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import { withKeyedLock } from "@/lib/lock";
 import { consumeDurableRateLimit } from "@/lib/tracking-store";
+import { getCheckoutShiprocketRate, readShiprocketQuoteTotal, shiprocketCheckoutEnabled } from "@/lib/shiprocket-checkout";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,9 @@ export async function POST(request: NextRequest) {
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);
     const parsed = cashfreeCreateOrderSchema.safeParse(body.value);
     if (!parsed.success) return json(checkoutValidationErrors(parsed.error.issues), 400);
-    const { source, buyer, address, deliverySelections, attemptId } = parsed.data;
+    const { source, buyer, address, deliverySelections, deliveryQuoteToken, attemptId } = parsed.data;
+    const useCarrierRates = shiprocketCheckoutEnabled();
+    if (useCarrierRates ? !deliveryQuoteToken : !deliverySelections) return json({ error: "Check delivery again before paying." }, 409);
     const cartId = source === "buy-now" ? await readStoredBuyNowCartId() : await readStoredCartId();
     if (!cartId) return json({ error: "Your bag is empty. Add your snacks again to continue." }, 409);
     const buyerIp = await requestBuyerIp();
@@ -52,19 +55,29 @@ export async function POST(request: NextRequest) {
       const cartBeforeShipping = await getShopifyCart(cartId, buyerIp);
       if (!cartBeforeShipping || cartBeforeShipping.totalQuantity < 1) return json({ error: "Your bag expired. Add your snacks again to continue." }, 410);
 
-      const delivery = await getShopifyDeliveryOptions(cartId, shopifyAddress, buyerIp);
-      const selectionStillValid = deliverySelections.every((selection) => delivery.groups
-        .some((group) => group.id === selection.deliveryGroupId && group.options.some((option) => option.handle === selection.deliveryOptionHandle)));
-      if (!selectionStillValid) return json({ error: "Delivery choices changed. Refresh and choose a delivery method again." }, 409);
-      const selectedQuote = await selectShopifyDeliveryOptions(cartId, deliverySelections, buyerIp);
-      const currentCart = await getShopifyCart(cartId, buyerIp);
-      if (!currentCart || currentCart.totalQuantity < 1) return json({ error: "Your bag expired. Add your snacks again to continue." }, 410);
+      let currentCart = cartBeforeShipping;
+      let draftDelivery: DraftDelivery;
+      if (deliveryQuoteToken) {
+        const shipping = await getCheckoutShiprocketRate(currentCart, shopifyAddress.zip);
+        const expectedTotal = readShiprocketQuoteTotal({ cart: currentCart, address: shopifyAddress, buyer, shipping }, deliveryQuoteToken, config.sessionSecret);
+        draftDelivery = { carrierShipping: shipping, expectedTotal };
+      } else {
+        if (!deliverySelections) return json({ error: "Check delivery again before paying." }, 409);
+        const delivery = await getShopifyDeliveryOptions(cartId, shopifyAddress, buyerIp);
+        const selectionStillValid = deliverySelections.every((selection) => delivery.groups
+          .some((group) => group.id === selection.deliveryGroupId && group.options.some((option) => option.handle === selection.deliveryOptionHandle)));
+        if (!selectionStillValid) return json({ error: "Delivery choices changed. Refresh and choose a delivery method again." }, 409);
+        const deliveryQuote = await selectShopifyDeliveryOptions(cartId, deliverySelections, buyerIp);
+        const refreshedCart = await getShopifyCart(cartId, buyerIp);
+        if (!refreshedCart || refreshedCart.totalQuantity < 1) return json({ error: "Your bag expired. Add your snacks again to continue." }, 410);
+        currentCart = refreshedCart;
+        draftDelivery = { deliveryQuote, deliverySelections };
+      }
 
       const orderId = createCashfreeOrderId(attemptId);
       const quote = await createCashfreeDraftQuote({
         cart: currentCart,
-        deliveryQuote: selectedQuote,
-        deliverySelections,
+        ...draftDelivery,
         address: shopifyAddress,
         buyer,
         orderId,

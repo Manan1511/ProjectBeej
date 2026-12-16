@@ -5,13 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import type { CashfreeCheckoutSource, CashfreeEnvironment } from "@/lib/cashfree-core";
+import type { ShiprocketRate } from "@/lib/shiprocket";
 
 type DeliveryOption = { handle: string; title: string; description: string | null; amount: string; currencyCode: string };
 type DeliveryGroup = { id: string; options: DeliveryOption[] };
 type DeliverySelection = { deliveryGroupId: string; deliveryOptionHandle: string };
 type Buyer = { firstName: string; lastName: string; email: string; phone: string };
 type Address = { address1: string; address2: string; city: string; province: string; zip: string };
-type Quote = { amount: string; currencyCode: string };
+type Quote = { amount: string; currencyCode: string } & (
+  | { carrier: ShiprocketRate; deliveryQuoteToken: string }
+  | { carrier?: undefined; deliveryQuoteToken?: undefined }
+);
 type PinStatus =
   | { state: "idle" | "checking" | "unknown" }
   | { state: "ok"; city: string; region: string; etaDays: number | null }
@@ -73,7 +77,7 @@ function validateCheckout(buyer: Buyer, address: Address): FieldErrors {
 }
 
 class CheckoutApiError extends Error {
-  constructor(message: string, readonly fieldErrors: FieldErrors = {}) {
+  constructor(message: string, readonly fieldErrors: FieldErrors = {}, readonly status?: number) {
     super(message);
     this.name = "CheckoutApiError";
   }
@@ -118,27 +122,29 @@ async function postJson(url: string, body: unknown) {
     const fallback = response.status >= 500
       ? "Checkout is temporarily unavailable. Please try again shortly."
       : "Checkout could not be prepared. Check your details and try again.";
-    throw new CheckoutApiError(typeof data.error === "string" ? data.error : fallback, fieldErrors);
+    throw new CheckoutApiError(typeof data.error === "string" ? data.error : fallback, fieldErrors, response.status);
   }
   return data;
 }
 
-function pinStatusNote(status: PinStatus) {
+function pinStatusNote(status: PinStatus, carrierRatesEnabled: boolean) {
   if (status.state === "checking") return <small className="cashfree-pin-status" role="status">Checking PIN code…</small>;
-  if (status.state === "unserviceable") return <small className="cashfree-pin-status cashfree-pin-status-bad" role="status">{pinNotServiceableMessage}</small>;
+  if (status.state === "unserviceable" && !carrierRatesEnabled) return <small className="cashfree-pin-status cashfree-pin-status-bad" role="status">{pinNotServiceableMessage}</small>;
   if (status.state === "ok") {
     const place = [status.city, status.region].filter(Boolean).join(", ");
+    if (carrierRatesEnabled) return place ? <small className="cashfree-pin-status" role="status">{place}</small> : null;
     const eta = status.etaDays ? ` in about ${status.etaDays} ${status.etaDays === 1 ? "day" : "days"}` : "";
     return <small className="cashfree-pin-status cashfree-pin-status-ok" role="status">{`We deliver${place ? ` to ${place}` : ""}${eta}.`}</small>;
   }
   return null;
 }
 
-export function CashfreeCheckout({ enabled, environment, productionSiteRequired, source }: {
+export function CashfreeCheckout({ enabled, environment, productionSiteRequired, source, carrierRatesEnabled = false }: {
   enabled: boolean;
   environment: CashfreeEnvironment | null;
   productionSiteRequired: boolean;
   source: CashfreeCheckoutSource;
+  carrierRatesEnabled?: boolean;
 }) {
   const router = useRouter();
   const [sdkReady, setSdkReady] = useState(false);
@@ -245,7 +251,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
       setPinStatus({ state: "ok", city, region, etaDays: result.etaDays ?? null });
       setAddress((current) => current.zip === pin ? { ...current, city: current.city.trim() ? current.city : city, province: current.province.trim() ? current.province : region } : current);
     } catch {
-      // The PIN check is a convenience: if it is unavailable, Shopify's delivery options still decide.
+      // The PIN preview is optional. Checkout gets a separate delivery quote.
       if (latestPin.current === pin) setPinStatus({ state: "unknown" });
     }
   }
@@ -271,14 +277,25 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
       focusFirstError(errors);
       return;
     }
-    if (pinStatus.state === "unserviceable") {
+    if (pinStatus.state === "unserviceable" && !carrierRatesEnabled) {
       setMessage(pinNotServiceableMessage);
       document.getElementById("cashfree-zip")?.focus();
       return;
     }
     setBusy(true);
     try {
-      const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody()) as { groups?: DeliveryGroup[] };
+      const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody()) as {
+        groups?: DeliveryGroup[];
+        carrier?: ShiprocketRate;
+        total?: Pick<Quote, "amount" | "currencyCode">;
+        deliveryQuoteToken?: string;
+      };
+      if (result.carrier && result.total?.currencyCode === "INR" && result.deliveryQuoteToken) {
+        setGroups([]);
+        setSelections([]);
+        setQuote({ ...result.total, carrier: result.carrier, deliveryQuoteToken: result.deliveryQuoteToken });
+        return;
+      }
       const nextGroups = result.groups || [];
       if (!nextGroups.length || nextGroups.some((group) => !group.options.length)) throw new Error("No delivery methods are available for this address.");
       const defaultSelections = nextGroups.map((group) => ({ deliveryGroupId: group.id, deliveryOptionHandle: group.options[0]!.handle }));
@@ -321,7 +338,8 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     try {
       if (!attemptId.current) attemptId.current = crypto.randomUUID();
       const result = await postJson("/api/payments/cashfree/create-order", {
-        ...checkoutBody(selections),
+        ...checkoutBody(quote.carrier ? undefined : selections),
+        ...(quote.carrier ? { deliveryQuoteToken: quote.deliveryQuoteToken } : {}),
         attemptId: attemptId.current,
       }) as { orderId?: string; paymentSessionId?: string; mode?: string };
       if ((result.mode !== "sandbox" && result.mode !== "production") || result.mode !== environment || !result.orderId || !result.paymentSessionId) {
@@ -337,6 +355,10 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
       if (checkoutResult?.redirect) return;
       throw new Error("Cashfree checkout closed before payment was confirmed. You can try again.");
     } catch (error) {
+      if (quote.carrier && error instanceof CheckoutApiError && [409, 422].includes(error.status ?? 0)) {
+        setQuote(null);
+        attemptId.current = null;
+      }
       showRequestError(error, "Cashfree checkout could not be opened. Try again.");
       setBusy(false);
     }
@@ -364,7 +386,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
           : "This test checkout will not collect a real payment. Completed payments create Shopify test orders and do not reserve inventory."}</p>
         <form className="cashfree-checkout-form" onSubmit={getDeliveryOptions} noValidate>
           <h2>Contact and delivery</h2>
-          <div className="cashfree-form-grid">
+          <fieldset className="cashfree-form-grid" disabled={busy}>
             <label>First name<input id="cashfree-firstName" name="firstName" required autoComplete="given-name" maxLength={80} aria-invalid={Boolean(fieldErrors.firstName)} aria-describedby={fieldErrors.firstName ? "cashfree-firstName-error" : undefined} onBlur={() => validateOnBlur("firstName")} value={buyer.firstName} onChange={(event) => updateBuyer("firstName", event.target.value)} />{fieldErrors.firstName ? <small className="cashfree-field-error" id="cashfree-firstName-error">{fieldErrors.firstName}</small> : null}</label>
             <label>Last name<input id="cashfree-lastName" name="lastName" required autoComplete="family-name" maxLength={80} aria-invalid={Boolean(fieldErrors.lastName)} aria-describedby={fieldErrors.lastName ? "cashfree-lastName-error" : undefined} onBlur={() => validateOnBlur("lastName")} value={buyer.lastName} onChange={(event) => updateBuyer("lastName", event.target.value)} />{fieldErrors.lastName ? <small className="cashfree-field-error" id="cashfree-lastName-error">{fieldErrors.lastName}</small> : null}</label>
             <label>Email<input id="cashfree-email" name="email" required type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "cashfree-email-error" : undefined} onBlur={() => validateOnBlur("email")} value={buyer.email} onChange={(event) => updateBuyer("email", event.target.value)} />{fieldErrors.email ? <small className="cashfree-field-error" id="cashfree-email-error">{fieldErrors.email}</small> : null}</label>
@@ -373,18 +395,22 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
             <label className="cashfree-form-wide">Address line 2 <span>(optional)</span><input id="cashfree-address2" name="address2" autoComplete="address-line2" maxLength={200} aria-invalid={Boolean(fieldErrors.address2)} aria-describedby={fieldErrors.address2 ? "cashfree-address2-error" : undefined} onBlur={() => validateOnBlur("address2")} value={address.address2} onChange={(event) => updateAddress("address2", event.target.value)} />{fieldErrors.address2 ? <small className="cashfree-field-error" id="cashfree-address2-error">{fieldErrors.address2}</small> : null}</label>
             <label>City<input id="cashfree-city" name="city" required autoComplete="address-level2" maxLength={100} aria-invalid={Boolean(fieldErrors.city)} aria-describedby={fieldErrors.city ? "cashfree-city-error" : undefined} onBlur={() => validateOnBlur("city")} value={address.city} onChange={(event) => updateAddress("city", event.target.value)} />{fieldErrors.city ? <small className="cashfree-field-error" id="cashfree-city-error">{fieldErrors.city}</small> : null}</label>
             <label>State<input id="cashfree-province" name="province" required autoComplete="address-level1" maxLength={100} aria-invalid={Boolean(fieldErrors.province)} aria-describedby={fieldErrors.province ? "cashfree-province-error" : undefined} onBlur={() => validateOnBlur("province")} value={address.province} onChange={(event) => updateAddress("province", event.target.value)} />{fieldErrors.province ? <small className="cashfree-field-error" id="cashfree-province-error">{fieldErrors.province}</small> : null}</label>
-            <label>PIN code<input id="cashfree-zip" name="zip" required inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" aria-invalid={Boolean(fieldErrors.zip)} aria-describedby={fieldErrors.zip ? "cashfree-zip-error" : undefined} onBlur={() => validateOnBlur("zip")} value={address.zip} onChange={(event) => updateAddress("zip", event.target.value)} />{fieldErrors.zip ? <small className="cashfree-field-error" id="cashfree-zip-error">{fieldErrors.zip}</small> : pinStatusNote(pinStatus)}</label>
-          </div>
+            <label>PIN code<input id="cashfree-zip" name="zip" required inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" aria-invalid={Boolean(fieldErrors.zip)} aria-describedby={fieldErrors.zip ? "cashfree-zip-error" : undefined} onBlur={() => validateOnBlur("zip")} value={address.zip} onChange={(event) => updateAddress("zip", event.target.value)} />{fieldErrors.zip ? <small className="cashfree-field-error" id="cashfree-zip-error">{fieldErrors.zip}</small> : pinStatusNote(pinStatus, carrierRatesEnabled)}</label>
+          </fieldset>
           <button className="button button-outline" type="submit" disabled={busy}>{busy ? "Checking delivery…" : "CHECK DELIVERY OPTIONS"}</button>
         </form>
 
-        {groups.length ? <div className="cashfree-delivery-options">
+        {groups.length || quote?.carrier ? <div className="cashfree-delivery-options">
           <h2>Delivery method</h2>
+          {quote?.carrier ? <>
+            <div className="cashfree-total-row"><span>{quote.carrier.title}</span><strong>{money(quote.carrier.amount)}</strong></div>
+            <p className="checkout-note">Estimated delivery in {Math.ceil(quote.carrier.etaHours / 24)} {quote.carrier.etaHours <= 24 ? "day" : "days"}</p>
+          </> : null}
           {groups.map((group, index) => <label key={group.id}>Delivery option {groups.length > 1 ? index + 1 : ""}<select value={selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle || ""} onChange={(event) => updateSelection(group.id, event.target.value)}>
             {group.options.map((option) => <option key={option.handle} value={option.handle}>{option.title} · {money(option.amount)}</option>)}
           </select>{group.options.find((option) => option.handle === selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle)?.description ? <small>{group.options.find((option) => option.handle === selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle)?.description}</small> : null}</label>)}
-          <button className="text-link" type="button" onClick={updateTotal} disabled={busy || selectedCount !== groups.length}>{busy ? "Updating…" : "UPDATE ORDER TOTAL"}</button>
-          {quote ? <div className="cashfree-total-row"><span>Shopify calculated total</span><strong>{money(quote.amount)}</strong></div> : null}
+          {groups.length ? <button className="text-link" type="button" onClick={updateTotal} disabled={busy || selectedCount !== groups.length}>{busy ? "Updating…" : "UPDATE ORDER TOTAL"}</button> : null}
+          {quote ? <div className="cashfree-total-row"><span>Order total</span><strong>{money(quote.amount)}</strong></div> : null}
           <button className="button button-sage" type="button" onClick={pay} disabled={busy || !quote || !sdkReady}>{busy ? "Preparing payment…" : sdkReady ? environment === "production" ? "PAY WITH CASHFREE" : "PAY WITH CASHFREE SANDBOX" : "LOADING SECURE CHECKOUT…"}</button>
         </div> : null}
         {message ? <p className="form-message" role="alert" aria-live="assertive">{message}</p> : null}

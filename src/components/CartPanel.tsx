@@ -136,7 +136,7 @@ export function CartPanel({ shippingConfigured, cashfreeCheckoutEnabled = false,
         <aside className="cart-summary">
           <p className="eyebrow">Your Beej bag</p>
           <h2>Summary</h2>
-          {shippingConfigured ? <div className="ship-note">Shipping rates configured in Shopify. Final delivery cost appears at checkout.</div> : <div className="ship-note">Shipping is calculated in Shopify checkout.</div>}
+          <div className="ship-note">{cashfreeCheckoutEnabled || cashfreeCheckoutUnavailable ? "Delivery cost is calculated at checkout." : shippingConfigured ? "Shipping rates configured in Shopify. Final delivery cost appears at checkout." : "Shipping is calculated in Shopify checkout."}</div>
           <div className="summary-row"><span>{snapshot.pending ? "Estimated subtotal" : "Subtotal"} ({cart.totalQuantity})</span><strong>{formatINR(shownSubtotal)}</strong></div>
           <div className="summary-row"><span>Shipping</span><strong>At checkout</strong></div>
           <div className="summary-row summary-total"><span>{snapshot.pending ? "Estimated total" : "Order total"}</span><strong>{formatINR(shownTotal)}*</strong></div>

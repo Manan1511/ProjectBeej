@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { CashfreeCheckout } from "@/components/CashfreeCheckout";
 import { cashfreeCheckoutConfigured, getCashfreeEnvironment, type CashfreeCheckoutSource } from "@/lib/cashfree-core";
+import { shiprocketCheckoutEnabled } from "@/lib/shiprocket-checkout";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,6 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const enabled = cashfreeCheckoutConfigured() && canonicalProductionRequest;
   return <main id="main-content" className="cart-page cashfree-checkout-page">
     <div className="cart-title-row"><div><p className="eyebrow">PROJECT BEEJ</p><h1>Checkout</h1></div><div className="checkout-steps"><span>1 · BAG</span><span className="step-active">2 · DETAILS</span><span>3 · DONE</span></div></div>
-    <CashfreeCheckout enabled={enabled} environment={environment} productionSiteRequired={!canonicalProductionRequest} source={source} />
+    <CashfreeCheckout enabled={enabled} environment={environment} productionSiteRequired={!canonicalProductionRequest} source={source} carrierRatesEnabled={shiprocketCheckoutEnabled()} />
   </main>;
 }

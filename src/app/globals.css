@@ -1640,7 +1640,7 @@ a { transition: color .18s ease; }
 .cashfree-checkout-page .checkout-note { margin: -10px 0 0; color: var(--muted); font-size: 12px; }
 .cashfree-checkout-form { display: grid; gap: 18px; }
 .cashfree-checkout-form h2, .cashfree-delivery-options h2 { margin: 0; font-family: var(--font-dm-serif-display), Georgia, serif; font-size: clamp(25px, 3vw, 34px); font-weight: 400; line-height: 1.05; }
-.cashfree-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.cashfree-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .cashfree-form-grid label, .cashfree-delivery-options > label { min-width: 0; display: grid; gap: 7px; color: #414832; font-size: 13px; font-weight: 700; }
 .cashfree-form-grid label span { color: var(--muted); font-weight: 500; }
 .cashfree-form-wide { grid-column: 1 / -1; }

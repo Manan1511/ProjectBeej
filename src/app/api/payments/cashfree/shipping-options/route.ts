@@ -4,6 +4,8 @@ import { cashfreeCheckoutConfigured, getCashfreeConfig } from "@/lib/cashfree-co
 import { cashfreeShippingOptionsSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson, resolveCashfreeRequestOrigin } from "@/lib/cashfree-checkout-handler";
 import { getShopifyCart, getShopifyDeliveryOptions, selectShopifyDeliveryOptions, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import { requestBuyerIp } from "@/lib/request-ip";
+import { calculateCashfreeShiprocketTotal } from "@/lib/cashfree-shopify";
+import { getCheckoutShiprocketRate, shiprocketCheckoutEnabled, shiprocketQuoteToken } from "@/lib/shiprocket-checkout";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,17 @@ export async function POST(request: NextRequest) {
     };
     const cart = await getShopifyCart(cartId, buyerIp);
     if (!cart || cart.totalQuantity < 1) return json({ error: "Your bag expired. Add your snacks again to continue." }, 410);
+
+    if (shiprocketCheckoutEnabled()) {
+      const shipping = await getCheckoutShiprocketRate(cart, shopifyAddress.zip);
+      const details = { cart, address: shopifyAddress, buyer };
+      const total = await calculateCashfreeShiprocketTotal(details, shipping);
+      return json({
+        carrier: shipping,
+        total: { amount: total.toFixed(2), currencyCode: "INR" },
+        deliveryQuoteToken: shiprocketQuoteToken({ ...details, shipping }, total, config.sessionSecret),
+      });
+    }
 
     const available = await getShopifyDeliveryOptions(cartId, shopifyAddress, buyerIp);
     const quote = deliverySelections

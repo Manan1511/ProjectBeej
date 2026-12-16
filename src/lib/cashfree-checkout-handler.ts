@@ -59,9 +59,12 @@ export const cashfreeCreateOrderSchema = z.object({
   source: z.enum(["bag", "buy-now"]).default("bag"),
   buyer: cashfreeBuyerSchema,
   address: cashfreeAddressSchema,
-  deliverySelections: deliverySelectionsSchema,
+  deliverySelections: deliverySelectionsSchema.optional(),
+  deliveryQuoteToken: z.string().regex(/^\d{3,9}\.[A-Za-z0-9_-]{43}$/).optional(),
   attemptId: z.string().uuid(),
-}).strict();
+}).strict().refine(({ deliverySelections, deliveryQuoteToken }) => Boolean(deliverySelections) !== Boolean(deliveryQuoteToken), {
+  message: "Check delivery before paying.",
+});
 
 function requestNetworkOrigin(request: Request): string | null {
   try {

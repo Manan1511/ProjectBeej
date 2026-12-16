@@ -39,6 +39,9 @@ export type CartLine = {
     title: string;
     availableForSale: boolean;
     quantityAvailable?: number | null;
+    weight?: number | null;
+    weightUnit?: "GRAMS" | "KILOGRAMS" | "OUNCES" | "POUNDS";
+    requiresShipping?: boolean;
     price: { amount: string; currencyCode: string };
     selectedOptions: Array<{ name: string; value: string }>;
     product: {

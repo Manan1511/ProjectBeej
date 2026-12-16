@@ -93,7 +93,7 @@ Configure `orders/paid` and `refunds/create` webhooks to `https://YOUR_FINAL_DOM
 
 ## 5. Payments, checkout, and shipping
 
-Shopify remains the product, price, inventory, tax, discount, and delivery source of truth. Cart checkout and Buy Now use the direct Cashfree checkout flow. The server reads the Shopify cart, asks Shopify for delivery options and a final INR total, creates a Shopify draft, and creates a Cashfree payment order. The browser only receives the payment session ID. The server verifies Cashfree order status, successful capture, currency, and amount before creating a Shopify order. Buy Now always uses a separate one-item cart and leaves the shopper's bag intact.
+Shopify owns the products, prices, inventory, taxes, discounts, and final INR total. Cart checkout and Buy Now use the direct Cashfree checkout flow. Shopify supplies delivery rates by default. Shiprocket supplies the delivery charge when live carrier rates are enabled. The server creates a Shopify draft and a Cashfree payment order, then verifies payment status, capture, currency, and amount before creating a Shopify order. Buy Now always uses a separate one-item cart and leaves the shopper's bag intact.
 
 #### Sandbox setup
 
@@ -121,7 +121,17 @@ Set `CASHFREE_ENVIRONMENT=production`, live Cashfree keys, `CASHFREE_SESSION_SEC
 
 If a production payment is captured but Shopify is temporarily unavailable, the checkout result page keeps checking and Cashfree's configured webhook policy can retry reconciliation. The signed webhook returns non-2xx while reconciliation is incomplete so Cashfree can retry it. For manual recovery, follow the **Payment recovery** steps in `docs/LAUNCH_AND_SUPPORT_RUNBOOK.md`. Do not ask the customer to pay again while the first attempt is unresolved.
 
-Set `SHOPIFY_SHIPPING_CONFIGURED=1` only after the Shopify shipping profile has been checked; this flag affects the fallback checkout copy, while the Cashfree amount is calculated from Shopify delivery selections at checkout.
+Set `SHOPIFY_SHIPPING_CONFIGURED=1` only after the Shopify shipping profile has been checked. This flag affects fallback checkout copy.
+
+#### Shiprocket live rates
+
+1. Keep `SHIPROCKET_CHECKOUT_RATES=0` until the package measurements are ready. Set `SHIPROCKET_API_EMAIL`, `SHIPROCKET_API_PASSWORD`, and `SHIPROCKET_PICKUP_PINCODE` in the server environment.
+2. In Shopify, enter each variant's shipping weight including its retail packaging. The website multiplies each variant weight by its cart quantity and adds the selected box's empty weight.
+3. Set `SHIPROCKET_CHECKOUT_PARCELS` to a JSON array of measured box tiers. Each entry has `maxItems`, `emptyGrams`, `lengthCm`, `widthCm`, and `heightCm`. Use positive whole numbers and unique capacities. The smallest tier that fits is quoted. Define a tier up to the cart limit of 10 items, and check that every supported combination for each tier fits its box. The current model assumes one parcel per order.
+4. Set `SHIPROCKET_CHECKOUT_RATES=1` in the sandbox checkout environment first. Test Bag and Buy Now, different delivery PINs and box sizes, and compare the results in Shiprocket's rate calculator. Confirm the Shopify test order's shipping line shows the courier and matching charge before enabling production. The fastest quoted prepaid courier wins, with price breaking ties.
+5. In fulfillment, use the courier named on the Shopify order's shipping line and the package measurements used at checkout. The shipping line code is the Shiprocket courier ID. The app quotes shipping and records the selection. Dispatch happens in Shiprocket. Differences in the actual package or courier can change what Shiprocket bills.
+
+Cashfree rechecks the live rate before taking payment. If the quote changes or a rate is unavailable, checkout asks the customer to check delivery again. Shopify still supplies the rates for Shopify-hosted checkout.
 
 Official references: [Cashfree API authentication](https://www.cashfree.com/docs/api-reference/authentication), [Create Order](https://www.cashfree.com/docs/api-reference/payments/latest/orders/create-order), [Get Payments for an Order](https://www.cashfree.com/docs/api-reference/payments/latest/payments/get-payments-for-an-order), [webhook endpoint setup](https://www.cashfree.com/docs/api-reference/webhooks/configure-endpoints), [webhook signatures](https://www.cashfree.com/docs/api-reference/webhooks/payloads-and-signatures), [webhook reliability and retries](https://www.cashfree.com/docs/api-reference/webhooks/reliability-and-operations), and Shopify [`orderCreate`](https://shopify.dev/docs/api/admin-graphql/latest/mutations/orderCreate) / [`DECREMENT_OBEYING_POLICY`](https://shopify.dev/docs/api/admin-graphql/2027-01/enums/OrderCreateInputsInventoryBehavior).
 

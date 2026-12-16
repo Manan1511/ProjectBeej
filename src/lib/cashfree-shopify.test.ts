@@ -6,7 +6,7 @@ vi.mock("@/lib/shopify-admin-auth", () => ({
   getShopifyAdminAccessToken: async () => "token",
 }));
 
-import { readCashfreeDraftQuote } from "./cashfree-shopify";
+import { createCashfreeTestOrder, readCashfreeDraftQuote, type CashfreeDraftQuote } from "./cashfree-shopify";
 
 const money = { shopMoney: { amount: "299.0", currencyCode: "INR" }, presentmentMoney: { amount: "299.0", currencyCode: "INR" } };
 const orderId = `beej_${"a".repeat(32)}`;
@@ -31,4 +31,39 @@ describe("readCashfreeDraftQuote", () => {
     expect(draft?.lineItems.map((line) => line.variantId)).toEqual(["gid://shopify/ProductVariant/9", null]);
     expect(draft?.lineItems[0]).not.toHaveProperty("variant");
   });
+});
+
+it("records the selected Shiprocket service and charge on the paid Shopify order", async () => {
+  const total = { shopMoney: { amount: "431.84", currencyCode: "INR" }, presentmentMoney: { amount: "431.84", currencyCode: "INR" } };
+  const shipping = { shopMoney: { amount: "132.84", currencyCode: "INR" }, presentmentMoney: { amount: "132.84", currencyCode: "INR" } };
+  const zero = { shopMoney: { amount: "0", currencyCode: "INR" }, presentmentMoney: { amount: "0", currencyCode: "INR" } };
+  const draft: CashfreeDraftQuote = {
+    id: "gid://shopify/DraftOrder/1", name: "#D1", email: "buyer@example.com", phone: null, orderId,
+    currencyCode: "INR", presentmentCurrencyCode: "INR", taxesIncluded: true,
+    totalPriceSet: total, totalShippingPriceSet: shipping, totalTaxSet: zero, totalDiscountsSet: zero, appliedDiscountAmountSet: null,
+    shippingAddress: {
+      firstName: "Test", lastName: "Buyer", address1: "Gateway of India", address2: null,
+      city: "Mumbai", province: "Maharashtra", provinceCode: "MH", countryCodeV2: "IN", zip: "400001", phone: null,
+    },
+    shippingLine: { title: "Blue Dart Air", discountedPriceSet: shipping, taxLines: [] },
+    lineItems: [{
+      quantity: 1, title: "Peri Peri", sku: null, taxable: true, requiresShipping: true,
+      variantId: "gid://shopify/ProductVariant/9", originalUnitPriceSet: money, discountedTotalSet: money, taxLines: [],
+    }],
+    state: { value: JSON.stringify({ ...state, shiprocketCourierId: 1 }), compareDigest: "digest" },
+    createdAt: state.createdAt, updatedAt: state.updatedAt,
+  };
+  const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+    const { variables } = JSON.parse(String(init.body));
+    expect(variables.order.shippingLines).toEqual([{
+      title: "Blue Dart Air", priceSet: shipping, taxLines: [], code: "1", source: "Shiprocket",
+    }]);
+    return Response.json({ data: { orderCreate: {
+      order: { id: "gid://shopify/Order/1", name: "#1", test: true, displayFinancialStatus: "PAID", totalPriceSet: total },
+      userErrors: [],
+    } } });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(createCashfreeTestOrder(draft, orderId, "123")).resolves.toMatchObject({ totalAmount: "431.84" });
+  expect(fetchMock).toHaveBeenCalledOnce();
 });

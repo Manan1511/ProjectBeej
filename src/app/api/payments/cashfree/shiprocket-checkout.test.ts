@@ -1,0 +1,163 @@
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ShopifyCart } from "@/lib/types";
+
+const mocks = vi.hoisted(() => ({
+  getCart: vi.fn(),
+  getShopifyDeliveryOptions: vi.fn(),
+  createCashfreeOrder: vi.fn(),
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/cart-cookie", () => ({
+  readStoredCartId: async () => "cart",
+  readStoredBuyNowCartId: async () => "buy-now",
+}));
+vi.mock("@/lib/shopify-admin-auth", () => ({
+  getShopifyAdminStoreDomain: () => "beej.myshopify.com",
+  getShopifyAdminAccessToken: async () => "token",
+}));
+vi.mock("@/lib/storefront", () => ({
+  getShopifyCart: mocks.getCart,
+  getShopifyDeliveryOptions: mocks.getShopifyDeliveryOptions,
+  selectShopifyDeliveryOptions: vi.fn(),
+}));
+vi.mock("@/lib/cashfree", () => ({ createCashfreeOrder: mocks.createCashfreeOrder, getCashfreeOrder: vi.fn() }));
+vi.mock("@/lib/cashfree-session", () => ({ storeCashfreeCheckoutSession: vi.fn() }));
+vi.mock("@/lib/request-ip", () => ({ requestBuyerIp: async () => undefined }));
+vi.mock("@/lib/tracking-store", () => ({ consumeDurableRateLimit: async () => true }));
+
+import { POST as getDelivery } from "./shipping-options/route";
+import { POST as createOrder } from "./create-order/route";
+
+const cart: ShopifyCart = {
+  id: "gid://shopify/Cart/buy-now",
+  checkoutUrl: "",
+  totalQuantity: 2,
+  cost: { subtotalAmount: { amount: "598", currencyCode: "INR" }, totalAmount: { amount: "598", currencyCode: "INR" } },
+  lines: [{
+    id: "line-1",
+    quantity: 2,
+    merchandise: {
+      id: "gid://shopify/ProductVariant/1",
+      title: "Peri Peri",
+      availableForSale: true,
+      weight: 100,
+      weightUnit: "GRAMS",
+      requiresShipping: true,
+      price: { amount: "299", currencyCode: "INR" },
+      selectedOptions: [],
+      product: { id: "product-1", title: "Peri Peri", handle: "peri-peri", productType: "Makhana" },
+    },
+  }],
+};
+const checkout = {
+  source: "buy-now",
+  buyer: { firstName: "Test", lastName: "Buyer", email: "test@example.com", phone: "9876543210" },
+  address: { address1: "Gateway of India", city: "Mumbai", province: "Maharashtra", zip: "400001" },
+};
+const attemptId = "f32329bb-6473-453e-8bc2-6d72aa79ec13";
+const draftId = "gid://shopify/DraftOrder/1";
+const request = (body: unknown) => new NextRequest("http://localhost:3000/checkout", {
+  method: "POST", headers: { origin: "http://localhost:3000" }, body: JSON.stringify(body),
+});
+const money = (amount: string) => ({ presentmentMoney: { amount, currencyCode: "INR" } });
+
+describe("Shiprocket Cashfree checkout", () => {
+  const parcelQueries: Array<Record<string, string>> = [];
+  const draftInputs: Array<{ shippingLine: unknown; metafields: Array<{ value: string }> }> = [];
+  let rate: number;
+
+  beforeEach(() => {
+    parcelQueries.length = 0;
+    draftInputs.length = 0;
+    rate = 132.84;
+    const environment = {
+      CASHFREE_ENVIRONMENT: "sandbox",
+      CASHFREE_APP_ID: "cashfree-app",
+      CASHFREE_SECRET_KEY: "cashfree-secret",
+      CASHFREE_SESSION_SECRET: "secret".repeat(8),
+      SHOPIFY_MODE: "live",
+      SHOPIFY_ADMIN_CLIENT_ID: "shopify-app",
+      SHOPIFY_ADMIN_CLIENT_SECRET: "shopify-secret",
+      SHOPIFY_STOREFRONT_PUBLIC_TOKEN: "storefront-token",
+      SHIPROCKET_CHECKOUT_RATES: "1",
+      SHIPROCKET_API_EMAIL: "shipping@example.com",
+      SHIPROCKET_API_PASSWORD: "shipping-secret",
+      SHIPROCKET_PICKUP_PINCODE: "395003",
+      SHIPROCKET_CHECKOUT_PARCELS: JSON.stringify([
+        { maxItems: 10, emptyGrams: 100, lengthCm: 35, widthCm: 30, heightCm: 20 },
+        { maxItems: 2, emptyGrams: 50, lengthCm: 20, widthCm: 12, heightCm: 10 },
+      ]),
+    };
+    for (const [key, value] of Object.entries(environment)) vi.stubEnv(key, value);
+    mocks.getCart.mockResolvedValue(cart);
+    mocks.createCashfreeOrder.mockImplementation(async ({ orderId, amount }) => ({
+      order_id: orderId, order_amount: amount, order_currency: "INR", order_status: "ACTIVE",
+      payment_session_id: "test-session", order_tags: { shopify_draft_id: draftId },
+    }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/auth/login")) return Response.json({ token: "shiprocket-token" });
+      if (url.includes("/courier/serviceability/")) {
+        parcelQueries.push(Object.fromEntries(new URL(url).searchParams));
+        return Response.json({ status: 200, data: { available_courier_companies: [
+          { courier_company_id: 10, courier_name: "Delhivery Air", rate: 101.72, etd_hours: 72 },
+          { courier_company_id: 1, courier_name: "Blue Dart Air", rate, etd_hours: 48 },
+          { courier_company_id: 3, courier_name: "Blocked", rate: 23, etd_hours: 12, blocked: 1 },
+        ] } });
+      }
+      const { query, variables } = JSON.parse(String(init.body));
+      const totals = { totalPriceSet: money("730.84"), totalShippingPriceSet: money("132.84") };
+      if (query.includes("draftOrderCalculate")) {
+        expect(variables.input.shippingLine).toEqual({ title: "Blue Dart Air", priceWithCurrency: { amount: "132.84", currencyCode: "INR" } });
+        return Response.json({ data: { draftOrderCalculate: { calculatedDraftOrder: totals, userErrors: [] } } });
+      }
+      if (query.includes("draftOrderCreate")) {
+        draftInputs.push(variables.input);
+        return Response.json({ data: { draftOrderCreate: { draftOrder: { id: draftId, ready: true, presentmentCurrencyCode: "INR", ...totals }, userErrors: [] } } });
+      }
+      if (query.includes("query BeejCashfreeDraft")) {
+        return Response.json({ data: { draftOrder: { id: draftId, state: { value: draftInputs[0]?.metafields[0]?.value } } } });
+      }
+      throw new Error("Unexpected provider request");
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("uses the fastest courier for the packed Buy Now cart and passes the identical rate to payment", async () => {
+    const response = await getDelivery(request(checkout));
+    expect(response.status).toBe(200);
+    const quote = await response.json();
+    expect(quote).toMatchObject({ carrier: { courierId: 1, amount: "132.84", etaHours: 48 }, total: { amount: "730.84", currencyCode: "INR" } });
+    const payment = await createOrder(request({ ...checkout, attemptId, deliveryQuoteToken: quote.deliveryQuoteToken }));
+    expect(payment.status).toBe(200);
+    expect(parcelQueries).toEqual(Array(2).fill({
+      pickup_postcode: "395003", delivery_postcode: "400001", weight: "0.25", cod: "0", length: "20", breadth: "12", height: "10",
+    }));
+    expect(mocks.getCart).toHaveBeenCalledWith("buy-now", undefined);
+    expect(mocks.getShopifyDeliveryOptions).not.toHaveBeenCalled();
+    expect(draftInputs[0]?.shippingLine).toEqual({ title: "Blue Dart Air", priceWithCurrency: { amount: "132.84", currencyCode: "INR" } });
+    expect(JSON.parse(draftInputs[0]!.metafields[0]!.value)).toMatchObject({ shiprocketCourierId: 1 });
+    expect(mocks.createCashfreeOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 730.84 }), attemptId);
+  });
+
+  it("rejects a changed carrier rate before creating a draft or opening Cashfree", async () => {
+    const quote = await (await getDelivery(request(checkout))).json();
+    rate = 141.72;
+    const payment = await createOrder(request({ ...checkout, attemptId, deliveryQuoteToken: quote.deliveryQuoteToken }));
+    expect(payment.status).toBe(409);
+    expect(draftInputs).toHaveLength(0);
+    expect(mocks.createCashfreeOrder).not.toHaveBeenCalled();
+  });
+
+  it("rejects a quote when box measurements are missing", async () => {
+    vi.stubEnv("SHIPROCKET_CHECKOUT_PARCELS", "");
+    const response = await getDelivery(request(checkout));
+    expect(response.status).toBe(503);
+    expect(parcelQueries).toHaveLength(0);
+  });
+});
