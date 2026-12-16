@@ -88,16 +88,16 @@ describe("Product and Cart routes keep Shopify as their data source", () => {
 
   it("leaves bag data in the private client cart store", async () => {
     const page = await CartPage();
-    const panel = findElements(childrenOf(page), CartPanel)[0] as ReactElement<{ shippingConfigured: boolean }> | undefined;
+    const panel = findElements(childrenOf(page), CartPanel)[0];
 
     expect(cartPageDynamic).toBe("force-dynamic");
-    expect(typeof panel?.props.shippingConfigured).toBe("boolean");
+    expect(panel).toBeDefined();
     expect(classesOf(page).some((value) => value.split(/\s+/).includes("artifact-cart-page"))).toBe(true);
     expect(JSON.stringify(panel?.props)).not.toMatch(/secret|834|417/);
   });
 
   it("shows a loading state instead of briefly presenting an empty bag before the private read", () => {
-    const markup = renderToStaticMarkup(createElement(CartPanel, { shippingConfigured: false }));
+    const markup = renderToStaticMarkup(createElement(CartPanel));
 
     expect(markup).toContain("Loading your bag…");
     expect(markup).not.toContain("Your bag is empty");

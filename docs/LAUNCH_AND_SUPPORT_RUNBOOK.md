@@ -7,7 +7,7 @@ Complete every item before opening live purchases:
 - [ ] Rotate the private token shared during setup. Confirm Storefront API credentials and the installed Shopify Admin app credentials (`read_orders`, `write_customers`, `read_draft_orders`, `write_draft_orders`, `write_orders`) are present only in server settings.
 - [ ] Publish the five approved products to Headless. Verify handles, collections, variants, pack sizes, prices, SKUs, stock, images, and product facts.
 - [ ] Complete and approve the Privacy, Refund, and Terms policies, About page, contact email, WhatsApp link, and social links.
-- [ ] Confirm Shopify India market/currency, tax configuration, merchant-managed shipping zones and rates, and dispatch capacity. Set `SHOPIFY_SHIPPING_CONFIGURED=1` only after the configured rates match the merchant’s approved shipping policy.
+- [ ] Confirm Shopify India market/currency, tax configuration, merchant-managed shipping zones and rates, and dispatch capacity.
 - [ ] For sandbox checkout verification, use only Cashfree sandbox credentials with `CASHFREE_ENVIRONMENT=sandbox`. For live launch, use production Payment Gateway keys only after Cashfree activation, canonical HTTPS setup, and merchant approval. Leave COD disabled.
 - [ ] Connect the GitHub repository to Netlify with `main` as the production branch. Confirm the root `netlify.toml` uses Node 22, `npm run build`, and `.next`.
 - [ ] Protect Deploy Preview and branch-deploy URLs with team login or a site password before sharing them.

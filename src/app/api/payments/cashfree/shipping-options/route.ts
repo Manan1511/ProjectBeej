@@ -16,7 +16,7 @@ function json(body: unknown, status = 200) {
 export async function POST(request: NextRequest) {
   if (!checkoutRequestIsSameOrigin(request)) return json({ error: "Invalid checkout origin." }, 403);
   const config = getCashfreeConfig();
-  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Cashfree checkout is not configured." }, 503);
+  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Checkout is temporarily unavailable." }, 503);
   if (!resolveCashfreeRequestOrigin(request, config.environment)) return json({ error: config.environment === "production" ? "Live checkout is only available from the secure Project Beej website." : "Invalid checkout origin." }, 403);
   try {
     const body = await readBoundedCheckoutJson(request);

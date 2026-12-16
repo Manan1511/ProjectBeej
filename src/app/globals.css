@@ -305,7 +305,6 @@ button { color: inherit; }
 .cart-summary { position: sticky; top: 105px; display: flex; flex-direction: column; gap: 14px; padding: 25px; border-radius: 24px; background: var(--olive); color: var(--cream); }
 .cart-summary .eyebrow { color: var(--sage); }
 .cart-summary h2 { margin: -8px 0 0; font-family: var(--font-anton), Impact, sans-serif; font-size: 34px; font-weight: 400; text-transform: uppercase; }
-.ship-note { padding: 12px 14px; border-radius: 13px; background: rgb(196 209 155 / 13%); color: #e4e6d4; font-size: 11px; line-height: 1.45; }
 .summary-row { display: flex; justify-content: space-between; gap: 15px; font-size: 13px; }
 .summary-row strong { font-weight: 800; white-space: nowrap; }
 .summary-total { align-items: baseline; margin-top: 3px; padding-top: 15px; border-top: 1px solid rgb(196 209 155 / 32%); font-size: 15px; }
@@ -717,7 +716,6 @@ a { transition: color .18s ease; }
 .artifact-cart-filled .cart-summary { top: 118px; padding: clamp(23px, 3vw, 34px); border: 1px solid rgb(52 60 36 / 12%); border-radius: 27px; background: #e5ead8; color: var(--olive-deep); }
 .artifact-cart-filled .cart-summary .eyebrow { color: #647145; }
 .artifact-cart-filled .cart-summary h2 { font-family: var(--font-dm-serif-display), Georgia, serif; font-size: 39px; font-weight: 400; text-transform: none; }
-.artifact-cart-filled .ship-note { background: rgb(58 66 40 / 8%); color: #555b45; }
 .artifact-cart-filled .summary-total { border-color: rgb(52 60 36 / 20%); }
 .artifact-cart-filled .summary-total strong { color: var(--olive-deep); font-family: var(--font-dm-serif-display), Georgia, serif; font-size: 32px; }
 .artifact-cart-filled .tax-note, .artifact-cart-filled .checkout-note { color: #69705d; }

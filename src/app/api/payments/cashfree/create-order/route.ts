@@ -21,7 +21,7 @@ function json(body: unknown, status = 200) {
 export async function POST(request: NextRequest) {
   if (!checkoutRequestIsSameOrigin(request)) return json({ error: "Invalid checkout origin." }, 403);
   const config = getCashfreeConfig();
-  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Cashfree checkout is not configured." }, 503);
+  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Checkout is temporarily unavailable." }, 503);
   const callbackOrigin = resolveCashfreeRequestOrigin(request, config.environment);
   if (!callbackOrigin) return json({ error: config.environment === "production" ? "Live checkout is only available from the secure Project Beej website." : "Invalid checkout origin." }, 403);
   try {
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const result = checkoutPublicError(error);
-    if (error instanceof ShopifyCashfreeError && result.status === 500) return json({ error: "Shopify could not prepare this payment. Try again shortly." }, 502);
+    if (error instanceof ShopifyCashfreeError && result.status === 500) return json({ error: "We couldn't prepare your payment. Try again shortly." }, 502);
     return json({ error: result.message }, result.status);
   }
 }

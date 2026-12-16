@@ -162,7 +162,10 @@ export async function readBoundedCheckoutJson(request: Request, maxBytes = 12_00
 export function checkoutPublicError(error: unknown): { message: string; status: number } {
   if (error && typeof error === "object" && "status" in error && typeof error.status === "number"
     && "message" in error && typeof error.message === "string") {
-    return { message: error.message, status: error.status };
+    const message = /shopify|cashfree/i.test(error.message)
+      ? "We couldn't prepare checkout. Try again shortly."
+      : error.message;
+    return { message, status: error.status };
   }
   return { message: "Checkout could not be prepared. Try again shortly, or contact us before placing another payment.", status: 502 };
 }

@@ -27,7 +27,7 @@ export function CashfreeCheckoutResult({ orderId, initialMode }: { orderId: stri
         if (cancelled) return;
         if (!response.ok) {
           setState("error");
-          setMessage(result.error || "This payment session could not be matched. Check the Cashfree payment status before trying again.");
+          setMessage(result.error || "We couldn't find this checkout. Check your payment status before trying again.");
           return;
         }
         const next = result.status || "processing";
@@ -46,7 +46,7 @@ export function CashfreeCheckoutResult({ orderId, initialMode }: { orderId: stri
       } catch {
         if (cancelled) return;
         setState("processing");
-        setMessage("Payment status is being checked with Cashfree and Shopify.");
+        setMessage("We’ll check your payment again shortly.");
         timer = setTimeout(check, Math.min(2_500 * (2 ** Math.min(attempts - 1, 3)), 15_000));
       }
     }
@@ -61,21 +61,19 @@ export function CashfreeCheckoutResult({ orderId, initialMode }: { orderId: stri
         : state === "error" ? "We could not confirm this checkout"
           : "Checking your payment";
   const copy = state === "paid" ? mode === "sandbox"
-    ? `Your sandbox payment was verified${orderName ? ` and Shopify created test order ${orderName}` : ""}.`
-    : mode === "production"
-      ? `Your live payment was verified${orderName ? ` and Shopify confirmed order ${orderName}` : ""}.`
-      : `Your payment was verified${orderName ? ` and Shopify confirmed order ${orderName}` : ""}.`
+    ? `Your test payment was confirmed${orderName ? ` for test order ${orderName}` : ""}.`
+    : orderName ? `Your order ${orderName} is confirmed.` : "Your payment was confirmed."
     : state === "failed" ? "The payment did not complete. Your bag is still available."
-      : state === "pending" ? "Cashfree has not confirmed a completed payment yet. Keep this page open while we check again."
+      : state === "pending" ? "Your payment is still pending. Keep this page open while we check again."
         : state === "error" ? message
-          : state === "processing" ? "Cashfree confirmed payment. Shopify is finishing the order record. Do not pay again."
-            : "Cashfree and Shopify are verifying your payment.";
+          : state === "processing" ? "We’re checking your payment and order. Do not pay again."
+            : "We’re verifying your payment.";
 
   return <section className="cashfree-checkout-card cashfree-result-card" aria-live="polite">
     <div className={`cashfree-result-mark cashfree-result-${state}`} aria-hidden="true">{state === "paid" ? "✓" : state === "failed" ? "!" : "·"}</div>
     <h2>{heading}</h2>
     <p>{copy}</p>
-    {state === "paid" && duplicateCaptureReview ? <p className="cashfree-duplicate-review" role="status">Cashfree reported more than one successful payment for this checkout. One Shopify order was created. The extra payment is flagged for manual review. Do not pay again.</p> : null}
+    {state === "paid" && duplicateCaptureReview ? <p className="cashfree-duplicate-review" role="status">We received more than one payment for this checkout and created one order. We’ll review the extra payment. Do not pay again.</p> : null}
     {message && state !== "error" ? <p className="checkout-note">{message}</p> : null}
     {state === "paid" ? <Link className="button button-dark" href="/shop">CONTINUE SHOPPING</Link>
       : state === "failed" || state === "error" ? <Link className="button button-dark" href="/cart">RETURN TO BAG</Link>

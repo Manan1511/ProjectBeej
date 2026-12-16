@@ -26,11 +26,11 @@ export async function POST() {
       }
       const consent = await synchronizeCartTrackingAttributes(cartId, buyerIp);
       const checkoutUrl = await getFreshShopifyCheckoutUrl(cartId, consent, buyerIp);
-      if (!checkoutUrl) return privateJson({ error: "Shopify checkout could not be opened." }, 502);
+      if (!checkoutUrl) return privateJson({ error: "We couldn't open checkout. Try again." }, 502);
       const customHosts = (process.env.SHOPIFY_CHECKOUT_HOSTS || "").split(",").filter(Boolean);
       return privateJson({ checkoutUrl: trustedCheckoutUrl(checkoutUrl, process.env.SHOPIFY_STORE_DOMAIN || "projectbeej-1686bmnd.myshopify.com", customHosts) });
     });
-  } catch (error) {
-    return privateJson({ error: error instanceof Error ? error.message : "Shopify checkout is unavailable." }, 502);
+  } catch {
+    return privateJson({ error: "We couldn't open checkout. Try again." }, 502);
   }
 }

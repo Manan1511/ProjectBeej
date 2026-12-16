@@ -12,7 +12,7 @@ import { waitForImageReady } from "@/lib/image-ready";
 
 async function readResponse(response: Response) {
   const data = await response.json() as { error?: string; checkoutUrl?: string };
-  if (!response.ok) throw new Error(data.error || "Shopify could not update your bag.");
+  if (!response.ok) throw new Error(data.error || "We couldn't open checkout. Try again.");
   return data;
 }
 
@@ -24,7 +24,7 @@ function reportCartView(cart: ShopifyCart) {
   if (items.length) emitCommerceEvent({ name: "view_cart", currency: cart.cost.subtotalAmount.currencyCode, value: Number(cart.cost.subtotalAmount.amount), items });
 }
 
-export function CartPanel({ shippingConfigured, cashfreeCheckoutEnabled = false, cashfreeCheckoutUnavailable = false }: { shippingConfigured: boolean; cashfreeCheckoutEnabled?: boolean; cashfreeCheckoutUnavailable?: boolean }) {
+export function CartPanel({ cashfreeCheckoutEnabled = false, cashfreeCheckoutUnavailable = false }: { cashfreeCheckoutEnabled?: boolean; cashfreeCheckoutUnavailable?: boolean }) {
   const router = useRouter();
   const snapshot = useCartSnapshot();
   const cart = snapshot.cart;
@@ -73,7 +73,7 @@ export function CartPanel({ shippingConfigured, cashfreeCheckoutEnabled = false,
       }
       const response = await fetch("/api/cart/checkout", { method: "POST", cache: "no-store" });
       const data = await readResponse(response);
-      if (!data.checkoutUrl) throw new Error("Shopify checkout could not be opened.");
+      if (!data.checkoutUrl) throw new Error("We couldn't open checkout. Try again.");
       const items = checkoutCart.lines.flatMap((line) => {
         const item = createCommerceItem({ variantId: line.merchandise.id, title: line.merchandise.product.title, price: line.merchandise.price.amount, quantity: line.quantity, brand: "Project Beej", category: line.merchandise.product.productType, variant: line.merchandise.title });
         return item ? [item] : [];
@@ -82,7 +82,7 @@ export function CartPanel({ shippingConfigured, cashfreeCheckoutEnabled = false,
       window.location.assign(data.checkoutUrl);
     } catch (error) {
       emitCommerceEvent({ name: "commerce_error", action: "checkout" });
-      setLocalMessage(error instanceof Error ? error.message : "Shopify checkout is unavailable.");
+      setLocalMessage(error instanceof Error ? error.message : "Checkout is temporarily unavailable.");
       setCheckingOut(false);
     }
   }
@@ -136,13 +136,11 @@ export function CartPanel({ shippingConfigured, cashfreeCheckoutEnabled = false,
         <aside className="cart-summary">
           <p className="eyebrow">Your Beej bag</p>
           <h2>Summary</h2>
-          <div className="ship-note">{cashfreeCheckoutEnabled || cashfreeCheckoutUnavailable ? "Delivery cost is calculated at checkout." : shippingConfigured ? "Shipping rates configured in Shopify. Final delivery cost appears at checkout." : "Shipping is calculated in Shopify checkout."}</div>
           <div className="summary-row"><span>{snapshot.pending ? "Estimated subtotal" : "Subtotal"} ({cart.totalQuantity})</span><strong>{formatINR(shownSubtotal)}</strong></div>
           <div className="summary-row"><span>Shipping</span><strong>At checkout</strong></div>
           <div className="summary-row summary-total"><span>{snapshot.pending ? "Estimated total" : "Order total"}</span><strong>{formatINR(shownTotal)}*</strong></div>
-          <p className="tax-note">*Shopify confirms taxes and delivery charges in the secure checkout.</p>
+          <p className="tax-note">*Taxes and delivery charges are confirmed at checkout.</p>
           <button className="button button-sage checkout-button" type="button" onClick={checkout} disabled={checkingOut}>{checkingOut ? "Opening checkout…" : "Checkout securely"}</button>
-          <p className="checkout-note">{cashfreeCheckoutEnabled ? "Cashfree confirms payment before your order is placed." : cashfreeCheckoutUnavailable ? "Cashfree checkout is selected but unavailable here. Continue to see why." : "Online payment and order confirmation are handled by Shopify."}</p>
           <p className="form-message" role="status">{message}</p>
         </aside>
       </div>

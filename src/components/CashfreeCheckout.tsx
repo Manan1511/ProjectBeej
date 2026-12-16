@@ -325,7 +325,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
       setGroups(nextGroups);
       setSelections(defaultSelections);
       if (selected.total?.currencyCode === "INR") setQuote(selected.total);
-      else throw new Error("Shopify could not calculate a delivery total.");
+      else throw new Error("We couldn't calculate the order total. Check delivery and try again.");
     } catch (error) {
       showRequestError(error, "Delivery options could not be loaded. Check your details and try again.");
     } finally {
@@ -344,7 +344,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     setMessage("");
     try {
       const selected = await postJson("/api/payments/cashfree/shipping-options", checkoutBody(selections)) as { total?: Quote };
-      if (!selected.total || selected.total.currencyCode !== "INR") throw new Error("Shopify could not calculate a delivery total.");
+      if (!selected.total || selected.total.currencyCode !== "INR") throw new Error("We couldn't calculate the order total. Check delivery and try again.");
       setQuote(selected.total);
     } catch (error) {
       showRequestError(error, "The delivery total could not be updated. Try again.");
@@ -365,47 +365,43 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
         attemptId: attemptId.current,
       }) as { orderId?: string; paymentSessionId?: string; mode?: string };
       if ((result.mode !== "sandbox" && result.mode !== "production") || result.mode !== environment || !result.orderId || !result.paymentSessionId) {
-        throw new Error("Cashfree could not prepare a payment session for this checkout mode. Please refresh and try again.");
+        throw new Error("We couldn't prepare your payment. Refresh checkout and try again.");
       }
       const cashfree = window.Cashfree({ mode: result.mode });
       const checkoutResult = await cashfree.checkout({ paymentSessionId: result.paymentSessionId, redirectTarget: "_modal" });
-      if (checkoutResult?.error) throw new Error(checkoutResult.error.message || "Cashfree could not open checkout.");
+      if (checkoutResult?.error) throw new Error("We couldn't open payment. Try again.");
       if (checkoutResult?.paymentDetails) {
         router.replace(`/checkout/result?order_id=${encodeURIComponent(result.orderId)}`);
         return;
       }
       if (checkoutResult?.redirect) return;
-      throw new Error("Cashfree checkout closed before payment was confirmed. You can try again.");
+      throw new Error("The payment window closed before payment was confirmed. You can try again.");
     } catch (error) {
       if (quote.carrier && error instanceof CheckoutApiError && [409, 422].includes(error.status ?? 0)) {
         setQuote(null);
         attemptId.current = null;
       }
-      showRequestError(error, "Cashfree checkout could not be opened. Try again.");
+      showRequestError(error, "We couldn't open payment. Try again.");
       setBusy(false);
     }
   }
 
   if (!enabled || !environment) {
-    const heading = productionSiteRequired ? "Continue on our secure website" : environment === "sandbox" ? "Cashfree test checkout is not set up yet" : "Cashfree checkout is unavailable";
+    const heading = productionSiteRequired ? "Continue on our secure website" : environment === "sandbox" ? "Test checkout is unavailable" : "Checkout is unavailable";
     const copy = productionSiteRequired
-      ? "Live Cashfree payments can only be started on the secure, canonical Project Beej website. Open the official website to continue."
-      : environment === "sandbox"
-        ? "Add the Cashfree sandbox credentials and required Shopify Admin access in the server environment."
-        : environment === "production"
-          ? "Live Cashfree checkout is not configured for this site yet. Please contact us before trying to pay."
-          : "This payment option is not available right now. Please contact us before trying to pay.";
+      ? "Open the official Project Beej website to continue to payment."
+      : "Please contact us if you need help placing an order.";
     return <section className="cashfree-checkout-card"><h2>{heading}</h2><p>{copy}</p><Link className="button button-dark" href={source === "buy-now" ? "/shop" : "/cart"}>RETURN TO {source === "buy-now" ? "SHOP" : "BAG"}</Link></section>;
   }
 
   return (
     <>
-      <Script src="https://sdk.cashfree.com/js/v3/cashfree.js" strategy="afterInteractive" onReady={() => setSdkReady(true)} onError={() => setMessage("Cashfree checkout could not load. Check your connection and try again.")} />
+      <Script src="https://sdk.cashfree.com/js/v3/cashfree.js" strategy="afterInteractive" onReady={() => setSdkReady(true)} onError={() => setMessage("Payment could not load. Check your connection and try again.")} />
       <section className="cashfree-checkout-card">
-        <div className={`cashfree-mode-label cashfree-mode-${environment}`}>{environment === "production" ? "LIVE PAYMENT" : "CASHFREE SANDBOX TEST"}</div>
+        <div className={`cashfree-mode-label cashfree-mode-${environment}`}>{environment === "production" ? "LIVE PAYMENT" : "TEST PAYMENT"}</div>
         <p className="checkout-note">{environment === "production"
-          ? "This checkout will collect a real payment. Your order is created after Cashfree confirms payment."
-          : "This test checkout will not collect a real payment. Completed payments create Shopify test orders and do not reserve inventory."}</p>
+          ? "We’ll confirm your order once your payment goes through."
+          : "Payments in this checkout are simulated. Completed payments create test orders."}</p>
         <form className="cashfree-checkout-form" onSubmit={getDeliveryOptions} noValidate>
           <h2>Contact and delivery</h2>
           <fieldset className="cashfree-form-grid" disabled={busy}>
@@ -433,7 +429,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
           </select>{group.options.find((option) => option.handle === selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle)?.description ? <small>{group.options.find((option) => option.handle === selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle)?.description}</small> : null}</label>)}
           {groups.length ? <button className="text-link" type="button" onClick={updateTotal} disabled={busy || selectedCount !== groups.length}>{busy ? "Updating…" : "UPDATE ORDER TOTAL"}</button> : null}
           {quote ? <div className="cashfree-total-row"><span>Order total</span><strong>{money(quote.amount)}</strong></div> : null}
-          <button className="button button-sage" type="button" onClick={pay} disabled={busy || !quote || !sdkReady}>{busy ? "Preparing payment…" : sdkReady ? environment === "production" ? "PAY WITH CASHFREE" : "PAY WITH CASHFREE SANDBOX" : "LOADING SECURE CHECKOUT…"}</button>
+          <button className="button button-sage" type="button" onClick={pay} disabled={busy || !quote || !sdkReady}>{busy ? "Preparing payment…" : sdkReady ? "Pay" : "Loading secure checkout…"}</button>
         </div> : null}
         {message ? <p className="form-message" role="alert" aria-live="assertive">{message}</p> : null}
         <Link href={source === "buy-now" ? "/shop" : "/cart"} className="text-link">← Return to {source === "buy-now" ? "shop" : "bag"}</Link>

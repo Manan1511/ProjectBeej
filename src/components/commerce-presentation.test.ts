@@ -110,7 +110,7 @@ describe("commerce presentation preserves Shopify purchase safeguards", () => {
 
   it("renders an honest empty bag state", () => {
     vi.mocked(useCartSnapshot).mockReturnValue({ cart: null, confirmedCart: null, loaded: true, loading: false, pending: false, message: "" });
-    const markup = renderToStaticMarkup(createElement(CartPanel, { shippingConfigured: false }));
+    const markup = renderToStaticMarkup(createElement(CartPanel));
 
     expect(markup).toContain("artifact-cart-empty");
     expect(markup).toMatch(/<h2>Your bag is empty<\/h2>.*?<p>Every great habit starts with a single seed\.<\/p>.*?>START SHOPPING<\/a>/);
@@ -121,11 +121,13 @@ describe("commerce presentation preserves Shopify purchase safeguards", () => {
 
   it("renders live cart totals and a populated bag state without sample shipping promises", () => {
     vi.mocked(useCartSnapshot).mockReturnValue({ cart, confirmedCart: cart, loaded: true, loading: false, pending: false, message: "" });
-    const markup = renderToStaticMarkup(createElement(CartPanel, { shippingConfigured: false }));
+    const markup = renderToStaticMarkup(createElement(CartPanel));
 
     expect(markup).toContain("artifact-cart-filled");
     expect(markup).toContain("Pudina");
     expect(markup).toContain("834");
+    expect(markup).toContain("Taxes and delivery charges are confirmed at checkout.");
+    expect(markup).not.toMatch(/Shopify|Cashfree/i);
     expect(markup).not.toMatch(/free delivery|free shipping|₹\s?499/);
   });
 });

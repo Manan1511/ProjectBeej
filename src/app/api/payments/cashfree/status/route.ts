@@ -15,7 +15,7 @@ function json(body: unknown, status = 200) {
 
 export async function GET(request: NextRequest) {
   const config = getCashfreeConfig();
-  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Cashfree checkout is not configured." }, 503);
+  if (!cashfreeCheckoutConfigured() || !config) return json({ error: "We couldn't check your payment right now. Check its status before trying again." }, 503);
   const orderId = request.nextUrl.searchParams.get("order_id") || "";
   const session = await readStoredCashfreeCheckoutSession();
   if (!session || session.orderId !== orderId) return json({ error: "This payment session has expired. Return to your bag and check its status." }, 401);
@@ -44,6 +44,6 @@ export async function GET(request: NextRequest) {
     }
     return json({ ...result, mode: result.mode || config.environment });
   } catch {
-    return json({ status: "processing", mode: config.environment, message: "Payment status is being checked with Cashfree and Shopify." }, 200);
+    return json({ status: "processing", mode: config.environment, message: "We’ll check your payment again shortly." }, 200);
   }
 }

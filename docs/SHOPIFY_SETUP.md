@@ -121,8 +121,6 @@ Set `CASHFREE_ENVIRONMENT=production`, live Cashfree keys, `CASHFREE_SESSION_SEC
 
 If a production payment is captured but Shopify is temporarily unavailable, the checkout result page keeps checking and Cashfree's configured webhook policy can retry reconciliation. The signed webhook returns non-2xx while reconciliation is incomplete so Cashfree can retry it. For manual recovery, follow the **Payment recovery** steps in `docs/LAUNCH_AND_SUPPORT_RUNBOOK.md`. Do not ask the customer to pay again while the first attempt is unresolved.
 
-Set `SHOPIFY_SHIPPING_CONFIGURED=1` only after the Shopify shipping profile has been checked. This flag affects fallback checkout copy.
-
 #### Checkout address suggestions
 
 Create a Geoapify project and set its key as `GEOAPIFY_API_KEY` in the server environment. Use `.env.local` locally and the Netlify **Functions** scope for production. [Geoapify project setup](https://www.geoapify.com/get-started-with-maps-api/)
