@@ -125,9 +125,12 @@ describe("commerce presentation preserves Shopify purchase safeguards", () => {
 
     expect(markup).toContain("artifact-cart-filled");
     expect(markup).toContain("Pudina");
-    expect(markup).toContain("834");
-    expect(markup).toContain("Taxes and delivery charges are confirmed at checkout.");
-    expect(markup).not.toMatch(/Shopify|Cashfree/i);
+    const summary = markup.match(/<aside[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
+    expect(summary).toContain("<dt>Subtotal (2 items)</dt><dd>₹834</dd>");
+    expect(summary).toContain("<dt>Delivery</dt><dd>Calculated at checkout</dd>");
+    expect(summary).toContain("Continue to checkout");
+    expect(summary.match(/₹834/g)).toHaveLength(1);
+    expect(summary).not.toMatch(/Shopify|Cashfree|Order total|\*/i);
     expect(markup).not.toMatch(/free delivery|free shipping|₹\s?499/);
   });
 });

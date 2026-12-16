@@ -105,7 +105,6 @@ export function CartPanel({ cashfreeCheckoutEnabled = false, cashfreeCheckoutUna
   ) : (() => {
     const estimatedSubtotal = cart.lines.reduce((sum, line) => sum + Number(line.merchandise.price.amount) * line.quantity, 0);
     const shownSubtotal = snapshot.pending ? estimatedSubtotal : confirmedCart?.cost.subtotalAmount.amount || cart.cost.subtotalAmount.amount;
-    const shownTotal = snapshot.pending ? estimatedSubtotal : confirmedCart?.cost.totalAmount.amount || cart.cost.totalAmount.amount;
     return (
       <div className="cart-layout artifact-cart-filled" aria-busy={snapshot.pending}>
         <div className="cart-list">
@@ -133,15 +132,17 @@ export function CartPanel({ cashfreeCheckoutEnabled = false, cashfreeCheckoutUna
           ))}
           <Link className="text-link keep-shopping" href="/shop">← Keep shopping</Link>
         </div>
-        <aside className="cart-summary">
-          <p className="eyebrow">Your Beej bag</p>
-          <h2>Summary</h2>
-          <div className="summary-row"><span>{snapshot.pending ? "Estimated subtotal" : "Subtotal"} ({cart.totalQuantity})</span><strong>{formatINR(shownSubtotal)}</strong></div>
-          <div className="summary-row"><span>Shipping</span><strong>At checkout</strong></div>
-          <div className="summary-row summary-total"><span>{snapshot.pending ? "Estimated total" : "Order total"}</span><strong>{formatINR(shownTotal)}*</strong></div>
-          <p className="tax-note">*Taxes and delivery charges are confirmed at checkout.</p>
-          <button className="button button-sage checkout-button" type="button" onClick={checkout} disabled={checkingOut}>{checkingOut ? "Opening checkout…" : "Checkout securely"}</button>
-          <p className="form-message" role="status">{message}</p>
+        <aside className="cart-summary" aria-labelledby="cart-summary-title">
+          <h2 id="cart-summary-title">Order summary</h2>
+          <dl className="summary-breakdown">
+            <div className="summary-row summary-subtotal">
+              <dt>{snapshot.pending ? "Estimated subtotal" : "Subtotal"} ({cart.totalQuantity} {cart.totalQuantity === 1 ? "item" : "items"})</dt>
+              <dd>{formatINR(shownSubtotal)}</dd>
+            </div>
+            <div className="summary-row"><dt>Delivery</dt><dd>Calculated at checkout</dd></div>
+          </dl>
+          <button className="button button-sage checkout-button" type="button" onClick={checkout} disabled={checkingOut}>{checkingOut ? "Opening checkout…" : "Continue to checkout"}</button>
+          <p className={message ? "form-message" : "sr-only"} role="status">{message}</p>
         </aside>
       </div>
     );
