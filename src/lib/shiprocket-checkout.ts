@@ -1,12 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { quoteFastestShiprocketRate, ShiprocketError, type ShiprocketParcel, type ShiprocketRate } from "@/lib/shiprocket";
-import type { ShopifyCheckoutAddress } from "@/lib/storefront";
-import type { ShopifyCart } from "@/lib/types";
+import { getSiteSettings, type ShopifyCheckoutAddress } from "@/lib/storefront";
+import type { ShopifyCart, SiteSettings } from "@/lib/types";
 import type { CashfreeCheckoutBuyer } from "@/lib/cashfree-shopify";
 
 const parcelConfigSchema = z.object({
-  // Used when a product has no beej.pack_units metafield: one unit of bag space per started block of this many grams.
+  // Used when the admin panel has no bag size for a product: one unit of bag space per started block of this many grams.
   gramsPerUnit: z.number().int().positive(),
   // Wrapped bundle sizes. Each holds up to maxUnits of space.
   tiers: z.array(z.object({
@@ -24,7 +24,7 @@ export function shiprocketCheckoutEnabled(): boolean {
   return process.env.SHIPROCKET_CHECKOUT_RATES === "1";
 }
 
-export function checkoutParcel(cart: ShopifyCart): ShiprocketParcel {
+export function checkoutParcel(cart: ShopifyCart, packUnits: Record<string, number> = {}): ShiprocketParcel {
   let rawConfig: unknown;
   try { rawConfig = JSON.parse(process.env.SHIPROCKET_CHECKOUT_PARCELS || "null"); } catch { rawConfig = null; }
   const config = parcelConfigSchema.safeParse(rawConfig);
@@ -40,8 +40,8 @@ export function checkoutParcel(cart: ShopifyCart): ShiprocketParcel {
       throw new ShiprocketError("Delivery rates are temporarily unavailable for an item in your bag.", 503);
     }
     const grams = weight * gramsPerUnit[weightUnit];
-    const packUnits = Number(merchandise.product.packUnits?.value);
-    spaceUnits += (Number.isInteger(packUnits) && packUnits > 0 ? packUnits : Math.ceil(grams / config.data.gramsPerUnit)) * quantity;
+    const unitsPerItem = Object.hasOwn(packUnits, merchandise.product.handle) ? packUnits[merchandise.product.handle]! : Math.ceil(grams / config.data.gramsPerUnit);
+    spaceUnits += unitsPerItem * quantity;
     parcelGrams += grams * quantity;
   }
   const tier = [...config.data.tiers].sort((a, b) => a.maxUnits - b.maxUnits).find((bag) => bag.maxUnits >= spaceUnits);
@@ -52,8 +52,10 @@ export function checkoutParcel(cart: ShopifyCart): ShiprocketParcel {
   return { weightKg: Math.ceil(parcelGrams) / 1000, lengthCm: tier.lengthCm, widthCm: tier.widthCm, heightCm: tier.heightCm };
 }
 
-export function getCheckoutShiprocketRate(cart: ShopifyCart, pin: string) {
-  return quoteFastestShiprocketRate(pin, checkoutParcel(cart));
+export async function getCheckoutShiprocketRate(cart: ShopifyCart, pin: string) {
+  // Published bag sizes from the admin panel; if settings can't be read, quote from weight rather than block checkout.
+  const { packUnits } = await getSiteSettings().catch((): SiteSettings => ({}));
+  return quoteFastestShiprocketRate(pin, checkoutParcel(cart, packUnits));
 }
 
 type QuoteDetails = {

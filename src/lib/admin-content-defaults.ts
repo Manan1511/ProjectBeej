@@ -10,6 +10,7 @@ export const DEFAULT_ADMIN_CONTENT: AdminContent = {
   instagramUrl: "",
   whatsappUrl: "",
   featuredHandles: ["cheese", "himalayan-salt-pepper", "peri-peri", "pudina"],
+  packUnits: {},
   visibility: {
     homeRibbon: true, homeFeatured: true, homeAthletes: true, homeStory: true, homeValues: true, homeCommunity: true,
     shopSnackSpotted: true, shopBenefits: true, aboutIntroGallery: true, aboutSeedBanner: true, aboutBeliefs: true,

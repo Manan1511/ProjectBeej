@@ -9,6 +9,8 @@ export type AdminContent = {
   instagramUrl: string;
   whatsappUrl: string;
   featuredHandles: string[];
+  /** Shipping bag space per product handle. A missing product is estimated from its weight. */
+  packUnits: Record<string, number>;
   visibility: Required<SiteVisibility>;
   homeCopy: Complete<HomeCopy>;
   shopCopy: Complete<ShopCopy>;

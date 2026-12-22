@@ -1,3 +1,4 @@
+import { parsePackUnits } from "@/lib/pack-units";
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { readCartCookie } from "@/lib/commerce";
@@ -307,6 +308,8 @@ function mapSiteSettings(data: { shop?: { id?: string; paymentSettings?: { curre
   if (typeof parsed.instagramUrl === "string" && /^https:\/\/(www\.)?instagram\.com\//.test(parsed.instagramUrl)) settings.instagramUrl = parsed.instagramUrl;
   if (typeof parsed.whatsappUrl === "string" && /^https:\/\/(wa\.me|api\.whatsapp\.com)\//.test(parsed.whatsappUrl)) settings.whatsappUrl = parsed.whatsappUrl;
   if (Array.isArray(parsed.featuredHandles)) settings.featuredHandles = parsed.featuredHandles.filter((handle): handle is string => typeof handle === "string").slice(0, 20);
+  const packUnits = parsePackUnits(parsed.packUnits);
+  if (Object.keys(packUnits).length) settings.packUnits = packUnits;
   if (Array.isArray(parsed.slides)) settings.slides = parseStorefrontSlides(parsed.slides);
   return settings;
 }
@@ -357,7 +360,7 @@ export async function getShopifyPolicy(key: "privacyPolicy" | "refundPolicy" | "
     );
 }
 
-const CART_FIELDS = `id checkoutUrl totalQuantity cost { subtotalAmount { amount currencyCode } totalAmount { amount currencyCode } } lines(first: 20) { nodes { id quantity merchandise { ... on ProductVariant { id title availableForSale weight weightUnit requiresShipping price { amount currencyCode } selectedOptions { name value } product { id title handle productType packUnits: metafield(namespace: "beej", key: "pack_units") { value } featuredImage { url altText } } } } } }`;
+const CART_FIELDS = `id checkoutUrl totalQuantity cost { subtotalAmount { amount currencyCode } totalAmount { amount currencyCode } } lines(first: 20) { nodes { id quantity merchandise { ... on ProductVariant { id title availableForSale weight weightUnit requiresShipping price { amount currencyCode } selectedOptions { name value } product { id title handle productType featuredImage { url altText } } } } } }`;
 const CART_SNAPSHOT_FIELDS = `totalQuantity lines(first: 20) { nodes { id quantity merchandise { ... on ProductVariant { id } } } }`;
 
 type ShopifyCartConnection = Omit<ShopifyCart, "lines"> & { lines: { nodes: CartLine[] } };

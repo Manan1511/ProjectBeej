@@ -49,7 +49,6 @@ export type CartLine = {
       title: string;
       handle: string;
       productType: string;
-      packUnits?: { value: string } | null;
       featuredImage?: ProductImage | null;
     };
   };
@@ -181,6 +180,7 @@ export type SiteSettings = {
   whatsappUrl?: string;
   contactEmail?: string;
   featuredHandles?: string[];
+  packUnits?: Record<string, number>;
   slides?: Array<{ src: string; alt: string }>;
   visibility?: SiteVisibility;
   homeCopy?: HomeCopy;

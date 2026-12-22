@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_ADMIN_CONTENT, MAX_FEATURED_PRODUCTS } from "@/lib/admin-content-defaults";
 import type { AdminContent } from "@/lib/admin-content-types";
+import { MAX_PACK_UNITS } from "@/lib/pack-units";
 import type { SiteVisibility } from "@/lib/types";
 
 type AdminContentState = {
@@ -136,6 +137,7 @@ const groups: Record<TabKey, EditorGroup[]> = {
       { path: "instagramUrl", label: "Instagram profile URL", max: 250, type: "url", optional: true },
       { path: "whatsappUrl", label: "WhatsApp link", max: 250, type: "url", optional: true },
     ] },
+    { title: "Shipping bag size" },
   ],
 };
 
@@ -314,6 +316,16 @@ export function AdminDashboard({ shopifyAdminBase }: { shopifyAdminBase: string 
     setMessage("");
   }
 
+  function changePackUnits(handle: string, value: string) {
+    setDraft((current) => {
+      const packUnits = { ...current.packUnits };
+      if (value === "") delete packUnits[handle]; else packUnits[handle] = Number(value);
+      return { ...current, packUnits };
+    });
+    setFieldErrors((current) => { const next = { ...current }; delete next.packUnits; return next; });
+    setMessage("");
+  }
+
   function resetFeatured() {
     setDraft((current) => ({ ...current, featuredHandles: [...DEFAULT_ADMIN_CONTENT.featuredHandles] }));
     setFieldErrors((current) => { const next = { ...current }; delete next.featuredHandles; return next; });
@@ -385,6 +397,15 @@ export function AdminDashboard({ shopifyAdminBase }: { shopifyAdminBase: string 
                 </div></li>;
               })}</ol> : <p className="admin-muted-note">No products selected. The featured shelf will stay empty until you add one.</p>}
               <span className="admin-form-count">{draft.featuredHandles.length}/{MAX_FEATURED_PRODUCTS} selected</span>
+            </div> : null}
+            {activeTab === "shared" && group.title === "Shipping bag size" ? <div className="admin-pack-units">
+              <p>How much room one item takes in the shipping bag, so delivery is quoted for the right bundle size. A bubble-wrapped jar is 1 and a pouch is 3. Leave blank and it is estimated from the product weight, so new products still get a quote.</p>
+              {fieldErrors.packUnits ? <p className="admin-form-error" role="alert">{fieldErrors.packUnits}</p> : null}
+              {productError ? <p className="admin-form-error" role="status">{productError}</p> : null}
+              <div className="admin-pack-rows">{products.map((product) => <label className="admin-pack-row" key={product.handle}>
+                <span><strong>{product.title}</strong><small>{product.productType} · {product.handle}</small></span>
+                <input type="number" inputMode="numeric" min={1} max={MAX_PACK_UNITS} step={1} placeholder="Auto" value={draft.packUnits[product.handle] ?? ""} onChange={(event) => changePackUnits(product.handle, event.target.value)} aria-label={`Bag space for ${product.title}`} />
+              </label>)}</div>
             </div> : null}
           </section>)}
         </div>

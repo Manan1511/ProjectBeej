@@ -5,6 +5,7 @@ import type { ShopifyCart } from "@/lib/types";
 const mocks = vi.hoisted(() => ({
   getCart: vi.fn(),
   getShopifyDeliveryOptions: vi.fn(),
+  getSiteSettings: vi.fn(),
   createCashfreeOrder: vi.fn(),
 }));
 
@@ -20,6 +21,7 @@ vi.mock("@/lib/shopify-admin-auth", () => ({
 vi.mock("@/lib/storefront", () => ({
   getShopifyCart: mocks.getCart,
   getShopifyDeliveryOptions: mocks.getShopifyDeliveryOptions,
+  getSiteSettings: mocks.getSiteSettings,
   selectShopifyDeliveryOptions: vi.fn(),
 }));
 vi.mock("@/lib/cashfree", () => ({ createCashfreeOrder: mocks.createCashfreeOrder, getCashfreeOrder: vi.fn() }));
@@ -95,6 +97,7 @@ describe("Shiprocket Cashfree checkout", () => {
     };
     for (const [key, value] of Object.entries(environment)) vi.stubEnv(key, value);
     mocks.getCart.mockResolvedValue(cart);
+    mocks.getSiteSettings.mockResolvedValue({});
     mocks.createCashfreeOrder.mockImplementation(async ({ orderId, amount }) => ({
       order_id: orderId, order_amount: amount, order_currency: "INR", order_status: "ACTIVE",
       payment_session_id: "test-session", order_tags: { shopify_draft_id: draftId },
@@ -164,9 +167,9 @@ describe("Shiprocket Cashfree checkout", () => {
     expect(parcelQueries).toHaveLength(0);
   });
 
-  const line = (quantity: number, weight: number, packUnits?: string) => ({
-    ...cart.lines[0]!, id: `line-${weight}-${packUnits}`, quantity,
-    merchandise: { ...cart.lines[0]!.merchandise, weight, product: { ...cart.lines[0]!.merchandise.product, packUnits: packUnits ? { value: packUnits } : null } },
+  const line = (handle: string, quantity: number, weight: number) => ({
+    ...cart.lines[0]!, id: handle, quantity,
+    merchandise: { ...cart.lines[0]!.merchandise, weight, product: { ...cart.lines[0]!.merchandise.product, handle } },
   });
   const quoteBag = async (lines: ShopifyCart["lines"]) => {
     mocks.getCart.mockResolvedValue({ ...cart, lines, totalQuantity: lines.reduce((total, item) => total + item.quantity, 0) });
@@ -175,22 +178,31 @@ describe("Shiprocket Cashfree checkout", () => {
   };
 
   it("sizes the bag from what is inside it, so a pouch or a mixed bag does not use the jar bag", async () => {
-    await quoteBag([line(1, 120)]);
+    mocks.getSiteSettings.mockResolvedValue({ packUnits: { "peri-peri": 1, "classic-makhana": 3 } });
+    await quoteBag([line("peri-peri", 1, 120)]);
     expect(parcelQueries[0]).toMatchObject({ weight: "0.17", length: "20", breadth: "12", height: "10" });
 
-    await quoteBag([line(1, 230, "3")]);
+    await quoteBag([line("classic-makhana", 1, 230)]);
     expect(parcelQueries[0]).toMatchObject({ weight: "0.33", length: "35", breadth: "30", height: "20" });
 
-    await quoteBag([line(1, 120), line(1, 230, "3")]);
+    await quoteBag([line("peri-peri", 1, 120), line("classic-makhana", 1, 230)]);
     expect(parcelQueries[0]).toMatchObject({ weight: "0.45", length: "35", breadth: "30", height: "20" });
   });
 
-  it("quotes a new product with no pack size by its weight, and honours a pack size when one is set", async () => {
-    await quoteBag([line(1, 100)]);
+  it("quotes a new product with no bag size by its weight, and a size set in the admin panel wins", async () => {
+    await quoteBag([line("new-snack", 1, 100)]);
     expect(parcelQueries[0]).toMatchObject({ length: "20" });
-    await quoteBag([line(1, 500)]);
+    await quoteBag([line("new-snack", 1, 500)]);
     expect(parcelQueries[0]).toMatchObject({ length: "35" });
-    await quoteBag([line(1, 100, "5")]);
+    mocks.getSiteSettings.mockResolvedValue({ packUnits: { "new-snack": 5 } });
+    await quoteBag([line("new-snack", 1, 100)]);
     expect(parcelQueries[0]).toMatchObject({ length: "35" });
+  });
+
+  it("still quotes by weight when the admin settings cannot be read", async () => {
+    mocks.getSiteSettings.mockRejectedValue(new Error("down"));
+    const response = await quoteBag([line("new-snack", 1, 100)]);
+    expect(response.status).toBe(200);
+    expect(parcelQueries[0]).toMatchObject({ length: "20" });
   });
 });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { SiteSettings, SiteVisibility } from "@/lib/types";
 import { DEFAULT_ADMIN_CONTENT, MAX_FEATURED_PRODUCTS } from "@/lib/admin-content-defaults";
 import type { AdminContent } from "@/lib/admin-content-types";
+import { MAX_PACK_UNITS, parsePackUnits } from "@/lib/pack-units";
 
 export { DEFAULT_ADMIN_CONTENT };
 export type { AdminContent };
@@ -102,6 +103,7 @@ export function contentFromSettings(settings: SiteSettings | Record<string, unkn
     featuredHandles: Array.isArray(value.featuredHandles) && value.featuredHandles.every((handle) => typeof handle === "string")
       ? value.featuredHandles.slice(0, MAX_FEATURED_PRODUCTS) as string[]
       : [...DEFAULT_ADMIN_CONTENT.featuredHandles],
+    packUnits: parsePackUnits(value.packUnits),
     visibility: Object.fromEntries(Object.entries(DEFAULT_ADMIN_CONTENT.visibility).map(([key, fallback]) => [key, typeof visibility[key] === "boolean" ? visibility[key] : fallback])) as Required<SiteVisibility>,
     homeCopy,
     shopCopy,
@@ -139,6 +141,9 @@ export function parseAdminContent(value: unknown): AdminContentParseResult {
   for (const key of Object.keys(DEFAULT_ADMIN_CONTENT.visibility)) {
     if (typeof incomingVisibility[key] !== "boolean") errors[`visibility.${key}`] = "Choose whether to show this section.";
   }
+  if (isObject(value.packUnits) && Object.keys(value.packUnits).length !== Object.keys(content.packUnits).length) {
+    errors.packUnits = `Use a whole number from 1 to ${MAX_PACK_UNITS} for each product, or leave it blank.`;
+  } else if (value.packUnits !== undefined && !isObject(value.packUnits)) errors.packUnits = "The bag sizes are invalid.";
   if (errors.form || Object.keys(errors).length) return { success: false, errors };
   return { success: true, data: content };
 }
@@ -158,6 +163,7 @@ export function mergeAdminContent(existing: Record<string, unknown>, content: Ad
     instagramUrl: content.instagramUrl,
     whatsappUrl: content.whatsappUrl,
     featuredHandles: content.featuredHandles,
+    packUnits: content.packUnits,
     homeCopy: { ...existingHomeCopy, ...content.homeCopy },
     shopCopy: { ...existingShopCopy, ...content.shopCopy },
     aboutCopy: { ...existingAboutCopy, ...content.aboutCopy },
@@ -185,7 +191,7 @@ export function changedAdminSections(before: AdminContent, after: AdminContent):
     { label: "Home", keys: ["homeCopy", "featuredHandles", "homeRibbon", "homeFeatured", "homeAthletes", "homeStory", "homeValues", "homeCommunity"] },
     { label: "Shop", keys: ["shopCopy", "shopSnackSpotted", "shopBenefits"] },
     { label: "Our Story", keys: ["aboutCopy", "aboutIntroGallery", "aboutSeedBanner", "aboutBeliefs", "aboutClosing"] },
-    { label: "Shared", keys: ["announcement", "contactEmail", "instagramUrl", "whatsappUrl", "footerCopy", "newsletter"] },
+    { label: "Shared", keys: ["announcement", "contactEmail", "instagramUrl", "whatsappUrl", "footerCopy", "newsletter", "packUnits"] },
   ];
   return groups.flatMap(({ label, keys }) => keys.some((key) => {
     if (key in before.visibility || key in after.visibility) return before.visibility[key as keyof SiteVisibility] !== after.visibility[key as keyof SiteVisibility];

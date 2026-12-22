@@ -99,4 +99,17 @@ describe("admin managed storefront content", () => {
 
     expect(changedAdminSections(before, after)).toEqual(["Home", "Shop", "Shared"]);
   });
+
+  it("keeps per-product shipping bag sizes, drops blanks, and rejects bad numbers", () => {
+    const input = structuredClone(DEFAULT_ADMIN_CONTENT);
+    input.packUnits = { "peri-peri": 1, "classic-makhana": 3 };
+    expect(parseAdminContent(input)).toMatchObject({ success: true, data: { packUnits: { "peri-peri": 1, "classic-makhana": 3 } } });
+    expect(mergeAdminContent({}, input)).toMatchObject({ packUnits: { "classic-makhana": 3 } });
+    expect(changedAdminSections(DEFAULT_ADMIN_CONTENT, input)).toContain("Shared");
+
+    for (const bad of [0, 1.5, 31, "3", null]) {
+      expect(parseAdminContent({ ...input, packUnits: { "classic-makhana": bad } })).toMatchObject({ success: false, errors: { packUnits: expect.any(String) } });
+    }
+    expect(contentFromSettings({}).packUnits).toEqual({});
+  });
 });
