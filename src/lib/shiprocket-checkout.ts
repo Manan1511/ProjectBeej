@@ -6,14 +6,20 @@ import type { ShopifyCheckoutAddress } from "@/lib/storefront";
 import type { ShopifyCart } from "@/lib/types";
 import type { CashfreeCheckoutBuyer } from "@/lib/cashfree-shopify";
 
-const parcelTiersSchema = z.array(z.object({
-  maxItems: z.number().int().min(1).max(MAX_CART_QUANTITY),
-  emptyGrams: z.number().int().positive(),
-  lengthCm: z.number().int().positive(),
-  widthCm: z.number().int().positive(),
-  heightCm: z.number().int().positive(),
-}).strict()).min(1).max(MAX_CART_QUANTITY).refine((tiers) =>
-  new Set(tiers.map((tier) => tier.maxItems)).size === tiers.length && tiers.some((tier) => tier.maxItems === MAX_CART_QUANTITY)
+const parcelConfigSchema = z.object({
+  // Space each unit of a product takes in the bag, keyed by product handle. A bubble-wrapped jar is 1.
+  units: z.record(z.string().min(1), z.number().int().min(1)),
+  // Bag sizes, smallest first is not required. Each bag holds up to maxUnits of space.
+  tiers: z.array(z.object({
+    maxUnits: z.number().int().min(1),
+    emptyGrams: z.number().int().positive(),
+    lengthCm: z.number().int().positive(),
+    widthCm: z.number().int().positive(),
+    heightCm: z.number().int().positive(),
+  }).strict()).min(1),
+}).strict().refine(({ units, tiers }) =>
+  new Set(tiers.map((tier) => tier.maxUnits)).size === tiers.length
+  && Math.max(...tiers.map((tier) => tier.maxUnits)) >= MAX_CART_QUANTITY * Math.max(1, ...Object.values(units))
 );
 
 const gramsPerUnit = { GRAMS: 1, KILOGRAMS: 1000, OUNCES: 28.349523125, POUNDS: 453.59237 };
@@ -23,16 +29,21 @@ export function shiprocketCheckoutEnabled(): boolean {
 }
 
 export function checkoutParcel(cart: ShopifyCart): ShiprocketParcel {
-  let rawTiers: unknown;
-  try { rawTiers = JSON.parse(process.env.SHIPROCKET_CHECKOUT_PARCELS || "[]"); } catch { rawTiers = null; }
-  const tiers = parcelTiersSchema.safeParse(rawTiers);
-  if (!tiers.success) throw new ShiprocketError("Delivery rates are temporarily unavailable. Try again shortly.", 503);
+  let rawConfig: unknown;
+  try { rawConfig = JSON.parse(process.env.SHIPROCKET_CHECKOUT_PARCELS || "null"); } catch { rawConfig = null; }
+  const config = parcelConfigSchema.safeParse(rawConfig);
+  if (!config.success) throw new ShiprocketError("Delivery rates are temporarily unavailable. Try again shortly.", 503);
 
   const lineQuantity = cart.lines.reduce((total, line) => total + line.quantity, 0);
   const shippable = cart.lines.filter((line) => line.merchandise.requiresShipping !== false);
-  const itemCount = shippable.reduce((total, line) => total + line.quantity, 0);
-  const tier = tiers.data.sort((a, b) => a.maxItems - b.maxItems).find((box) => box.maxItems >= itemCount);
-  if (lineQuantity !== cart.totalQuantity || !itemCount || !tier) {
+  let spaceUnits = 0;
+  for (const { merchandise, quantity } of shippable) {
+    const units = Object.hasOwn(config.data.units, merchandise.product.handle) ? config.data.units[merchandise.product.handle] : 0;
+    if (!units) throw new ShiprocketError("Delivery rates are temporarily unavailable for an item in your bag.", 503);
+    spaceUnits += units * quantity;
+  }
+  const tier = [...config.data.tiers].sort((a, b) => a.maxUnits - b.maxUnits).find((bag) => bag.maxUnits >= spaceUnits);
+  if (lineQuantity !== cart.totalQuantity || !spaceUnits || !tier) {
     throw new ShiprocketError("We couldn't prepare a delivery quote for this bag. Refresh checkout and try again.", 409);
   }
 
