@@ -86,7 +86,7 @@ describe("Shiprocket Cashfree checkout", () => {
       SHIPROCKET_API_PASSWORD: "shipping-secret",
       SHIPROCKET_PICKUP_PINCODE: "395003",
       SHIPROCKET_CHECKOUT_PARCELS: JSON.stringify({
-        units: { "peri-peri": 1, "classic-makhana": 3 },
+        gramsPerUnit: 120,
         tiers: [
           { maxUnits: 30, emptyGrams: 100, lengthCm: 35, widthCm: 30, heightCm: 20 },
           { maxUnits: 2, emptyGrams: 50, lengthCm: 20, widthCm: 12, heightCm: 10 },
@@ -164,9 +164,9 @@ describe("Shiprocket Cashfree checkout", () => {
     expect(parcelQueries).toHaveLength(0);
   });
 
-  const line = (handle: string, quantity: number, weight: number) => ({
-    ...cart.lines[0]!, id: handle, quantity,
-    merchandise: { ...cart.lines[0]!.merchandise, weight, product: { ...cart.lines[0]!.merchandise.product, handle } },
+  const line = (quantity: number, weight: number, packUnits?: string) => ({
+    ...cart.lines[0]!, id: `line-${weight}-${packUnits}`, quantity,
+    merchandise: { ...cart.lines[0]!.merchandise, weight, product: { ...cart.lines[0]!.merchandise.product, packUnits: packUnits ? { value: packUnits } : null } },
   });
   const quoteBag = async (lines: ShopifyCart["lines"]) => {
     mocks.getCart.mockResolvedValue({ ...cart, lines, totalQuantity: lines.reduce((total, item) => total + item.quantity, 0) });
@@ -175,19 +175,22 @@ describe("Shiprocket Cashfree checkout", () => {
   };
 
   it("sizes the bag from what is inside it, so a pouch or a mixed bag does not use the jar bag", async () => {
-    await quoteBag([line("peri-peri", 1, 120)]);
+    await quoteBag([line(1, 120)]);
     expect(parcelQueries[0]).toMatchObject({ weight: "0.17", length: "20", breadth: "12", height: "10" });
 
-    await quoteBag([line("classic-makhana", 1, 230)]);
+    await quoteBag([line(1, 230, "3")]);
     expect(parcelQueries[0]).toMatchObject({ weight: "0.33", length: "35", breadth: "30", height: "20" });
 
-    await quoteBag([line("peri-peri", 1, 120), line("classic-makhana", 1, 230)]);
+    await quoteBag([line(1, 120), line(1, 230, "3")]);
     expect(parcelQueries[0]).toMatchObject({ weight: "0.45", length: "35", breadth: "30", height: "20" });
   });
 
-  it("refuses to quote a product that has no bag size configured", async () => {
-    const response = await quoteBag([line("new-product", 1, 120)]);
-    expect(response.status).toBe(503);
-    expect(parcelQueries).toHaveLength(0);
+  it("quotes a new product with no pack size by its weight, and honours a pack size when one is set", async () => {
+    await quoteBag([line(1, 100)]);
+    expect(parcelQueries[0]).toMatchObject({ length: "20" });
+    await quoteBag([line(1, 500)]);
+    expect(parcelQueries[0]).toMatchObject({ length: "35" });
+    await quoteBag([line(1, 100, "5")]);
+    expect(parcelQueries[0]).toMatchObject({ length: "35" });
   });
 });

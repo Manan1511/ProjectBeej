@@ -357,7 +357,7 @@ export async function getShopifyPolicy(key: "privacyPolicy" | "refundPolicy" | "
     );
 }
 
-const CART_FIELDS = `id checkoutUrl totalQuantity cost { subtotalAmount { amount currencyCode } totalAmount { amount currencyCode } } lines(first: 20) { nodes { id quantity merchandise { ... on ProductVariant { id title availableForSale weight weightUnit requiresShipping price { amount currencyCode } selectedOptions { name value } product { id title handle productType featuredImage { url altText } } } } } }`;
+const CART_FIELDS = `id checkoutUrl totalQuantity cost { subtotalAmount { amount currencyCode } totalAmount { amount currencyCode } } lines(first: 20) { nodes { id quantity merchandise { ... on ProductVariant { id title availableForSale weight weightUnit requiresShipping price { amount currencyCode } selectedOptions { name value } product { id title handle productType packUnits: metafield(namespace: "beej", key: "pack_units") { value } featuredImage { url altText } } } } } }`;
 const CART_SNAPSHOT_FIELDS = `totalQuantity lines(first: 20) { nodes { id quantity merchandise { ... on ProductVariant { id } } } }`;
 
 type ShopifyCartConnection = Omit<ShopifyCart, "lines"> & { lines: { nodes: CartLine[] } };

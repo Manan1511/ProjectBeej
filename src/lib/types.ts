@@ -49,6 +49,7 @@ export type CartLine = {
       title: string;
       handle: string;
       productType: string;
+      packUnits?: { value: string } | null;
       featuredImage?: ProductImage | null;
     };
   };

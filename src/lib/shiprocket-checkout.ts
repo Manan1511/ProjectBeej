@@ -1,15 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { MAX_CART_QUANTITY } from "@/lib/commerce";
 import { quoteFastestShiprocketRate, ShiprocketError, type ShiprocketParcel, type ShiprocketRate } from "@/lib/shiprocket";
 import type { ShopifyCheckoutAddress } from "@/lib/storefront";
 import type { ShopifyCart } from "@/lib/types";
 import type { CashfreeCheckoutBuyer } from "@/lib/cashfree-shopify";
 
 const parcelConfigSchema = z.object({
-  // Space each unit of a product takes in the bag, keyed by product handle. A bubble-wrapped jar is 1.
-  units: z.record(z.string().min(1), z.number().int().min(1)),
-  // Bag sizes, smallest first is not required. Each bag holds up to maxUnits of space.
+  // Used when a product has no beej.pack_units metafield: one unit of bag space per started block of this many grams.
+  gramsPerUnit: z.number().int().positive(),
+  // Wrapped bundle sizes. Each holds up to maxUnits of space.
   tiers: z.array(z.object({
     maxUnits: z.number().int().min(1),
     emptyGrams: z.number().int().positive(),
@@ -17,10 +16,7 @@ const parcelConfigSchema = z.object({
     widthCm: z.number().int().positive(),
     heightCm: z.number().int().positive(),
   }).strict()).min(1),
-}).strict().refine(({ units, tiers }) =>
-  new Set(tiers.map((tier) => tier.maxUnits)).size === tiers.length
-  && Math.max(...tiers.map((tier) => tier.maxUnits)) >= MAX_CART_QUANTITY * Math.max(1, ...Object.values(units))
-);
+}).strict().refine(({ tiers }) => new Set(tiers.map((tier) => tier.maxUnits)).size === tiers.length);
 
 const gramsPerUnit = { GRAMS: 1, KILOGRAMS: 1000, OUNCES: 28.349523125, POUNDS: 453.59237 };
 
@@ -36,25 +32,23 @@ export function checkoutParcel(cart: ShopifyCart): ShiprocketParcel {
 
   const lineQuantity = cart.lines.reduce((total, line) => total + line.quantity, 0);
   const shippable = cart.lines.filter((line) => line.merchandise.requiresShipping !== false);
+  let parcelGrams = 0;
   let spaceUnits = 0;
-  for (const { merchandise, quantity } of shippable) {
-    const units = Object.hasOwn(config.data.units, merchandise.product.handle) ? config.data.units[merchandise.product.handle] : 0;
-    if (!units) throw new ShiprocketError("Delivery rates are temporarily unavailable for an item in your bag.", 503);
-    spaceUnits += units * quantity;
-  }
-  const tier = [...config.data.tiers].sort((a, b) => a.maxUnits - b.maxUnits).find((bag) => bag.maxUnits >= spaceUnits);
-  if (lineQuantity !== cart.totalQuantity || !spaceUnits || !tier) {
-    throw new ShiprocketError("We couldn't prepare a delivery quote for this bag. Refresh checkout and try again.", 409);
-  }
-
-  let parcelGrams = tier.emptyGrams;
   for (const { merchandise, quantity } of shippable) {
     const { weight, weightUnit } = merchandise;
     if (!weight || !Number.isFinite(weight) || weight < 0 || !weightUnit || !gramsPerUnit[weightUnit]) {
       throw new ShiprocketError("Delivery rates are temporarily unavailable for an item in your bag.", 503);
     }
-    parcelGrams += weight * gramsPerUnit[weightUnit] * quantity;
+    const grams = weight * gramsPerUnit[weightUnit];
+    const packUnits = Number(merchandise.product.packUnits?.value);
+    spaceUnits += (Number.isInteger(packUnits) && packUnits > 0 ? packUnits : Math.ceil(grams / config.data.gramsPerUnit)) * quantity;
+    parcelGrams += grams * quantity;
   }
+  const tier = [...config.data.tiers].sort((a, b) => a.maxUnits - b.maxUnits).find((bag) => bag.maxUnits >= spaceUnits);
+  if (lineQuantity !== cart.totalQuantity || !spaceUnits || !tier) {
+    throw new ShiprocketError("We couldn't prepare a delivery quote for this bag. Refresh checkout and try again.", 409);
+  }
+  parcelGrams += tier.emptyGrams;
   return { weightKg: Math.ceil(parcelGrams) / 1000, lengthCm: tier.lengthCm, widthCm: tier.widthCm, heightCm: tier.heightCm };
 }
 
