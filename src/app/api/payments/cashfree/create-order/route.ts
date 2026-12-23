@@ -10,7 +10,7 @@ import { requestBuyerIp } from "@/lib/request-ip";
 import { getShopifyCart, getShopifyDeliveryOptions, selectShopifyDeliveryOptions, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import { withKeyedLock } from "@/lib/lock";
 import { consumeDurableRateLimit } from "@/lib/tracking-store";
-import { getCheckoutShiprocketRate, readShiprocketQuoteTotal, shiprocketCheckoutEnabled } from "@/lib/shiprocket-checkout";
+import { getCheckoutShiprocketQuote, readShiprocketQuoteTotal, selectShiprocketRate, shiprocketCheckoutEnabled } from "@/lib/shiprocket-checkout";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);
     const parsed = cashfreeCreateOrderSchema.safeParse(body.value);
     if (!parsed.success) return json(checkoutValidationErrors(parsed.error.issues), 400);
-    const { source, buyer, address, deliverySelections, deliveryQuoteToken, attemptId } = parsed.data;
+    const { source, buyer, address, deliverySelections, deliveryQuoteToken, courierId, attemptId } = parsed.data;
     const useCarrierRates = shiprocketCheckoutEnabled();
     if (useCarrierRates ? !deliveryQuoteToken : !deliverySelections) return json({ error: "Check delivery again before paying." }, 409);
     const cartId = source === "buy-now" ? await readStoredBuyNowCartId() : await readStoredCartId();
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
       let currentCart = cartBeforeShipping;
       let draftDelivery: DraftDelivery;
       if (deliveryQuoteToken) {
-        const shipping = await getCheckoutShiprocketRate(currentCart, shopifyAddress.zip);
+        const shipping = selectShiprocketRate(await getCheckoutShiprocketQuote(currentCart, shopifyAddress.zip), courierId);
         const expectedTotal = readShiprocketQuoteTotal({ cart: currentCart, address: shopifyAddress, buyer, shipping }, deliveryQuoteToken, config.sessionSecret);
         draftDelivery = { carrierShipping: shipping, expectedTotal };
       } else {

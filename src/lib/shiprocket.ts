@@ -123,10 +123,12 @@ function positiveNumber(value: unknown): number {
   return Number.isFinite(number) && number > 0 ? number : 0;
 }
 
-// Cheapest courier that delivers within this many hours; if none can, the fastest one is used.
-const MAX_DELIVERY_HOURS = 96;
+// The preselected courier is the cheapest one that delivers within this many hours (the fastest if none can).
+const DEFAULT_MAX_DELIVERY_HOURS = 96;
 
-export async function quoteShiprocketRate(pin: string, parcel: ShiprocketParcel): Promise<ShiprocketRate> {
+export type ShiprocketQuote = { rates: ShiprocketRate[]; defaultCourierId: number };
+
+export async function quoteShiprocketRates(pin: string, parcel: ShiprocketParcel): Promise<ShiprocketQuote> {
   const config = getShiprocketConfig();
   if (!config) throw new ShiprocketError("Delivery rates are temporarily unavailable. Try again shortly.", 503);
   if (!/^\d{6}$/.test(pin)) throw new ShiprocketError("Enter a valid six-digit PIN code.", 400);
@@ -146,12 +148,15 @@ export async function quoteShiprocketRate(pin: string, parcel: ShiprocketParcel)
     if (courier.blocked === true || Number(courier.blocked) === 1 || !Number.isSafeInteger(courierId) || !courierId
       || !title || !Number.isSafeInteger(paise) || !paise || !etaHours || !Number.isFinite(etaHours)) return [];
     return [{ courierId, title, paise, etaHours }];
-  }).sort((a, b) => a.etaHours - b.etaHours || a.paise - b.paise || a.courierId - b.courierId);
+  }).sort((a, b) => a.paise - b.paise || a.etaHours - b.etaHours || a.courierId - b.courierId);
 
-  const onTime = rates.filter((rate) => rate.etaHours <= MAX_DELIVERY_HOURS);
-  const chosen = onTime.length ? onTime.reduce((best, rate) => (rate.paise < best.paise ? rate : best)) : rates[0];
-  if (!chosen) throw new ShiprocketError("No delivery quote is available for this order. Try again shortly.", 502);
-  return { courierId: chosen.courierId, title: chosen.title, amount: (chosen.paise / 100).toFixed(2), etaHours: chosen.etaHours };
+  const fastest = rates.reduce<(typeof rates)[number] | undefined>((best, rate) => (!best || rate.etaHours < best.etaHours ? rate : best), undefined);
+  const preselected = rates.find((rate) => rate.etaHours <= DEFAULT_MAX_DELIVERY_HOURS) ?? fastest;
+  if (!preselected) throw new ShiprocketError("No delivery quote is available for this order. Try again shortly.", 502);
+  return {
+    rates: rates.map((rate) => ({ courierId: rate.courierId, title: rate.title, amount: (rate.paise / 100).toFixed(2), etaHours: rate.etaHours })),
+    defaultCourierId: preselected.courierId,
+  };
 }
 
 export async function checkPincodeServiceability(pin: string): Promise<PincodeCheck> {

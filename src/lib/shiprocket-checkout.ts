@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { quoteShiprocketRate, ShiprocketError, type ShiprocketParcel, type ShiprocketRate } from "@/lib/shiprocket";
+import { quoteShiprocketRates, ShiprocketError, type ShiprocketParcel, type ShiprocketQuote, type ShiprocketRate } from "@/lib/shiprocket";
 import { getSiteSettings, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import type { ShopifyCart, SiteSettings } from "@/lib/types";
 import type { CashfreeCheckoutBuyer } from "@/lib/cashfree-shopify";
@@ -52,10 +52,17 @@ export function checkoutParcel(cart: ShopifyCart, packUnits: Record<string, numb
   return { weightKg: Math.ceil(parcelGrams) / 1000, lengthCm: tier.lengthCm, widthCm: tier.widthCm, heightCm: tier.heightCm };
 }
 
-export async function getCheckoutShiprocketRate(cart: ShopifyCart, pin: string) {
+export async function getCheckoutShiprocketQuote(cart: ShopifyCart, pin: string): Promise<ShiprocketQuote> {
   // Published bag sizes from the admin panel; if settings can't be read, quote from weight rather than block checkout.
   const { packUnits } = await getSiteSettings().catch((): SiteSettings => ({}));
-  return quoteShiprocketRate(pin, checkoutParcel(cart, packUnits));
+  return quoteShiprocketRates(pin, checkoutParcel(cart, packUnits));
+}
+
+/** The courier the customer picked, or the preselected one when none was named. */
+export function selectShiprocketRate({ rates, defaultCourierId }: ShiprocketQuote, courierId?: number): ShiprocketRate {
+  const rate = rates.find((item) => item.courierId === (courierId ?? defaultCourierId));
+  if (!rate) throw new ShiprocketError("That delivery partner is no longer available. Check delivery again.", 409);
+  return rate;
 }
 
 type QuoteDetails = {

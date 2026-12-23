@@ -129,6 +129,11 @@ async function postJson(url: string, body: unknown) {
   return data;
 }
 
+function deliveryDays(etaHours: number) {
+  const days = Math.ceil(etaHours / 24);
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
 function pinStatusNote(status: PinStatus, carrierRatesEnabled: boolean) {
   if (status.state === "checking") return <small className="cashfree-pin-status" role="status">Checking PIN code…</small>;
   if (status.state === "unserviceable" && !carrierRatesEnabled) return <small className="cashfree-pin-status cashfree-pin-status-bad" role="status">{pinNotServiceableMessage}</small>;
@@ -156,6 +161,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
   const [groups, setGroups] = useState<DeliveryGroup[]>([]);
   const [selections, setSelections] = useState<DeliverySelection[]>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [carriers, setCarriers] = useState<ShiprocketRate[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -213,6 +219,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     attemptId.current = null;
     setQuote(null);
     setGroups([]);
+    setCarriers([]);
     setSelections([]);
   }
 
@@ -232,6 +239,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     attemptId.current = null;
     setQuote(null);
     setGroups([]);
+    setCarriers([]);
     setSelections([]);
     if (fields.includes("zip")) void checkPincode(nextAddress.zip.trim());
   }
@@ -278,13 +286,41 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     }
   }
 
-  function checkoutBody(deliverySelections?: DeliverySelection[]) {
+  function checkoutBody(deliverySelections?: DeliverySelection[], courierId?: number) {
     return {
       source,
       buyer,
       address,
       ...(deliverySelections ? { deliverySelections } : {}),
+      ...(courierId ? { courierId } : {}),
     };
+  }
+
+  type CarrierQuote = { carriers?: ShiprocketRate[]; carrier?: ShiprocketRate; total?: Pick<Quote, "amount" | "currencyCode">; deliveryQuoteToken?: string };
+
+  function applyCarrierQuote(result: CarrierQuote): boolean {
+    if (!result.carriers?.length || !result.carrier || result.total?.currencyCode !== "INR" || !result.deliveryQuoteToken) return false;
+    setGroups([]);
+    setSelections([]);
+    setCarriers(result.carriers);
+    setQuote({ ...result.total, carrier: result.carrier, deliveryQuoteToken: result.deliveryQuoteToken });
+    return true;
+  }
+
+  async function chooseCarrier(courierId: number) {
+    attemptId.current = null;
+    setQuote(null);
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody(undefined, courierId)) as CarrierQuote;
+      if (!applyCarrierQuote(result)) throw new Error("We couldn't calculate the order total. Check delivery and try again.");
+    } catch (error) {
+      setCarriers([]);
+      showRequestError(error, "The delivery total could not be updated. Check delivery and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function getDeliveryOptions(event: FormEvent<HTMLFormElement>) {
@@ -306,18 +342,8 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     }
     setBusy(true);
     try {
-      const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody()) as {
-        groups?: DeliveryGroup[];
-        carrier?: ShiprocketRate;
-        total?: Pick<Quote, "amount" | "currencyCode">;
-        deliveryQuoteToken?: string;
-      };
-      if (result.carrier && result.total?.currencyCode === "INR" && result.deliveryQuoteToken) {
-        setGroups([]);
-        setSelections([]);
-        setQuote({ ...result.total, carrier: result.carrier, deliveryQuoteToken: result.deliveryQuoteToken });
-        return;
-      }
+      const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody()) as CarrierQuote & { groups?: DeliveryGroup[] };
+      if (applyCarrierQuote(result)) return;
       const nextGroups = result.groups || [];
       if (!nextGroups.length || nextGroups.some((group) => !group.options.length)) throw new Error("No delivery methods are available for this address.");
       const defaultSelections = nextGroups.map((group) => ({ deliveryGroupId: group.id, deliveryOptionHandle: group.options[0]!.handle }));
@@ -360,7 +386,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     try {
       if (!attemptId.current) attemptId.current = crypto.randomUUID();
       const result = await postJson("/api/payments/cashfree/create-order", {
-        ...checkoutBody(quote.carrier ? undefined : selections),
+        ...checkoutBody(quote.carrier ? undefined : selections, quote.carrier?.courierId),
         ...(quote.carrier ? { deliveryQuoteToken: quote.deliveryQuoteToken } : {}),
         attemptId: attemptId.current,
       }) as { orderId?: string; paymentSessionId?: string; mode?: string };
@@ -379,6 +405,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     } catch (error) {
       if (quote.carrier && error instanceof CheckoutApiError && [409, 422].includes(error.status ?? 0)) {
         setQuote(null);
+        setCarriers([]);
         attemptId.current = null;
       }
       showRequestError(error, "We couldn't open payment. Try again.");
@@ -418,11 +445,14 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
           <button className="button button-outline" type="submit" disabled={busy}>{busy ? "Checking delivery…" : "CHECK DELIVERY OPTIONS"}</button>
         </form>
 
-        {groups.length || quote?.carrier ? <div className="cashfree-delivery-options">
+        {groups.length || carriers.length ? <div className="cashfree-delivery-options">
           <h2>Delivery method</h2>
-          {quote?.carrier ? <>
-            <div className="cashfree-total-row"><span>{quote.carrier.title}</span><strong>{money(quote.carrier.amount)}</strong></div>
-            <p className="checkout-note">Estimated delivery in {Math.ceil(quote.carrier.etaHours / 24)} {quote.carrier.etaHours <= 24 ? "day" : "days"}</p>
+          {carriers.length ? <>
+            <label>Delivery partner<select value={quote?.carrier?.courierId ?? ""} disabled={busy} onChange={(event) => void chooseCarrier(Number(event.target.value))}>
+              {quote?.carrier ? null : <option value="" disabled>Updating…</option>}
+              {carriers.map((carrier) => <option key={carrier.courierId} value={carrier.courierId}>{carrier.title} · {money(carrier.amount)} · {deliveryDays(carrier.etaHours)}</option>)}
+            </select></label>
+            {quote?.carrier ? <p className="checkout-note">Estimated delivery in {deliveryDays(quote.carrier.etaHours)}</p> : null}
           </> : null}
           {groups.map((group, index) => <label key={group.id}>Delivery option {groups.length > 1 ? index + 1 : ""}<select value={selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle || ""} onChange={(event) => updateSelection(group.id, event.target.value)}>
             {group.options.map((option) => <option key={option.handle} value={option.handle}>{option.title} · {money(option.amount)}</option>)}
