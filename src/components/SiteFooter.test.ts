@@ -43,6 +43,6 @@ describe("site footer reference layout", () => {
       expect.objectContaining({ props: expect.objectContaining({ href: "/#community" }) }),
     ]));
     expect(text).toContain("Surat, Gujarat, India");
-    expect(text).toContain("© 2026 Project Beej Foods Pvt. Ltd. · Product of India");
+    expect(text).toContain("© 2026 Project Beej Agro Foods LLP · Product of India");
   });
 });
