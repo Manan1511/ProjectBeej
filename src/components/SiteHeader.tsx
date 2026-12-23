@@ -5,10 +5,9 @@ import { CartCountLink } from "@/components/CartCountLink";
 import type { SiteSettings } from "@/lib/types";
 
 export function SiteHeader({ settings = {}, preview = false }: { settings?: SiteSettings; preview?: boolean } = {}) {
-  const announcement = settings.announcement || "Free shipping on orders above ₹499 🌱";
   return (
     <>
-      {settings.visibility?.announcement === false ? null : <div className="announcement">{announcement}</div>}
+      {settings.announcement && settings.visibility?.announcement !== false ? <div className="announcement">{settings.announcement}</div> : null}
       <header className="site-header">
         <nav className="nav-wrap" aria-label="Main navigation">
           <div className="nav-links nav-left">

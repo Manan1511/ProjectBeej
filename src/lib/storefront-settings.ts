@@ -58,10 +58,18 @@ const visibilityKeys: Array<keyof SiteVisibility> = [
   "shopBenefits", "aboutIntroGallery", "aboutSeedBanner", "aboutBeliefs", "aboutClosing", "announcement", "newsletter",
 ];
 
+// Free-shipping copy that earlier versions published. Checkout charges live courier rates, so these are treated as unset.
+const RETIRED_COPY = new Set([
+  "Free shipping on orders above ₹499 🌱",
+  "Free shipping on orders above ₹499.",
+  "Free shipping",
+  "On every order above ₹499.",
+]);
+
 function readPlainText(value: unknown, limit: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const cleaned = value.trim();
-  if (!cleaned || cleaned.length > limit || /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(cleaned)) return undefined;
+  if (!cleaned || RETIRED_COPY.has(cleaned) || cleaned.length > limit || /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(cleaned)) return undefined;
   return cleaned;
 }
 

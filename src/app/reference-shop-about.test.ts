@@ -102,7 +102,8 @@ describe("Shop and About match the approved artifact", () => {
     expect(headings).toHaveLength(1);
     expect(collectText(childrenOf(headings[0])).join("")).toBe("Shop all");
     expect(text).toContain("Snacks made from nature's humblest ingredients.");
-    expect(text).toContain("Free shipping on orders above ₹499.");
+    expect(text).toContain("Delivery charges are shown at checkout.");
+    expect(text).not.toMatch(/free shipping/i);
     expect(text).not.toMatch(/Discover the current Beej range|Browse the range|Find your flavour\./);
     expect(grids).toHaveLength(0);
     expect(renderToStaticMarkup(ShopCatalogFallback())).toContain("Loading products from Shopify…");
@@ -163,7 +164,7 @@ describe("Shop and About match the approved artifact", () => {
       "/assets/cheese-table.jpg",
       "/assets/sprout-single.jpg",
     ]);
-    expect(collectText(sections[benefitsIndex]).join(" ")).toContain("On every order above ₹499.");
+    expect(collectText(sections[benefitsIndex]).join(" ")).toContain("The delivery charge is shown for your PIN code at checkout.");
     expect(collectText(sections[benefitsIndex]).join(" ")).toContain("Packed for crunch, resealable to keep it.");
     expect(collectText(sections[benefitsIndex]).join(" ")).toContain("From Surat, Gujarat, to your door.");
   });

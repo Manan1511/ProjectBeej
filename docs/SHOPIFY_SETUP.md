@@ -163,6 +163,6 @@ Netlify runs Next.js server routes as managed functions, so there is no persiste
 - Publish real products and confirm prices, inventory, taxes, catalog access, product facts and images.
 - Add and approve Shopify policies and About page content; confirm business contact email and WhatsApp/social links.
 - Verify Cashfree sandbox order creation, payment success/failure, webhook reconciliation, Shopify test order details, final totals, duplicate retries, and the fact that test orders do not decrement inventory. Keep Shopify checkout available as fallback.
-- Confirm shipping zones and rates in checkout; test the ₹499 threshold only if the configured Shopify rates actually match it.
+- Confirm delivery rates in checkout. There is no free-shipping threshold; the customer pays the courier rate they choose.
 - Configure Netlify hosting/domain/HTTPS, then check checkout, SEO, redirects and secret exposure on the deployed host.
 - Do not use a live test order without merchant authorization and a plan to prevent unintended dispatch.

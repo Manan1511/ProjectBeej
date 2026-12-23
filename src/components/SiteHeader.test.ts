@@ -18,4 +18,11 @@ describe("site navigation", () => {
     expect(markup).toContain('aria-label="Bag, loading"');
     expect(markup).not.toContain('class="bag-count">0</span>');
   });
+
+  it("shows the announcement bar only when there is text to show", () => {
+    expect(renderToStaticMarkup(SiteHeader())).not.toContain('class="announcement"');
+    expect(renderToStaticMarkup(SiteHeader({ settings: { announcement: "" } }))).not.toContain('class="announcement"');
+    expect(renderToStaticMarkup(SiteHeader({ settings: { announcement: "New flavour out now" } }))).toContain('<div class="announcement">New flavour out now</div>');
+    expect(renderToStaticMarkup(SiteHeader({ settings: { announcement: "New flavour out now", visibility: { announcement: false } } }))).not.toContain('class="announcement"');
+  });
 });

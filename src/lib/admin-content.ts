@@ -121,8 +121,7 @@ function validateTextFields(content: AdminContent, errors: Record<string, string
     else if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value)) errors[path] = "Remove control characters from this field.";
   }
 
-  if (!content.announcement.trim()) errors.announcement = "Enter announcement text.";
-  else if (content.announcement.length > 160) errors.announcement = "Keep the announcement under 160 characters.";
+  if (content.announcement.length > 160) errors.announcement = "Keep the announcement under 160 characters.";
   if (content.contactEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(content.contactEmail)) errors.contactEmail = "Enter a valid contact email.";
   if (content.instagramUrl && !/^https:\/\/(?:www\.)?instagram\.com\/[A-Za-z0-9._-]+\/?$/.test(content.instagramUrl)) errors.instagramUrl = "Use a valid HTTPS Instagram profile URL.";
   if (content.whatsappUrl && !/^https:\/\/(?:wa\.me\/\d+|api\.whatsapp\.com\/send\?phone=\d+)(?:&[A-Za-z0-9_=-]+)*$/.test(content.whatsappUrl)) errors.whatsappUrl = "Use a valid HTTPS WhatsApp link.";

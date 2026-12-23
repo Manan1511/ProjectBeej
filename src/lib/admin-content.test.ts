@@ -13,15 +13,15 @@ describe("admin managed storefront content", () => {
   it("starts from the current storefront design with every optional section enabled", () => {
     expect(DEFAULT_ADMIN_CONTENT.visibility.homeAthletes).toBe(true);
     expect(DEFAULT_ADMIN_CONTENT.homeCopy.teamTitle).toBe("Snacking is a sport.");
-    expect(DEFAULT_ADMIN_CONTENT.announcement).toBe("Free shipping on orders above ₹499 🌱");
+    expect(DEFAULT_ADMIN_CONTENT.announcement).toBe("");
     expect(DEFAULT_ADMIN_CONTENT.featuredHandles).toHaveLength(4);
   });
 
-  it("accepts approved copy with the shipping threshold and preserves text safely", () => {
+  it("accepts approved copy and preserves text safely", () => {
     const input = structuredClone(DEFAULT_ADMIN_CONTENT);
-    input.announcement = "Free shipping on orders above ₹499 🌱";
+    input.announcement = "Fresh batch this week 🌱";
     input.shopCopy.heroDescriptionLineOne = "Snacks made from nature's humblest ingredients.";
-    input.shopCopy.heroDescriptionLineTwo = "Free shipping on orders above ₹499.";
+    input.shopCopy.heroDescriptionLineTwo = "Delivery charges are shown at checkout.";
 
     expect(parseAdminContent(input)).toMatchObject({ success: true, data: {
       announcement: input.announcement,

@@ -35,9 +35,10 @@ describe("Shopify-managed homepage copy", () => {
     });
   });
 
-  it("accepts the current free shipping announcement with its price", () => {
+  it("accepts merchant announcements but ignores the retired free-shipping copy", () => {
     expect(parseAnnouncement("Welcome to snacking that’s rooted in nature 🌱")).toBe("Welcome to snacking that’s rooted in nature 🌱");
-    expect(parseAnnouncement("Free shipping on orders above ₹499 🌱")).toBe("Free shipping on orders above ₹499 🌱");
+    expect(parseAnnouncement("Free shipping on orders above ₹499 🌱")).toBeUndefined();
+    expect(parseAnnouncement("")).toBeUndefined();
   });
 
   it("parses versioned content, visibility, and copy without trusting arbitrary values", async () => {

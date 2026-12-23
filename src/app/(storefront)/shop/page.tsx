@@ -13,7 +13,7 @@ type Props = { searchParams: Promise<{ q?: string | string[] }> };
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const { q } = await searchParams;
   const hasSearch = Boolean(Array.isArray(q) ? q.some((term) => term.trim()) : q?.trim());
-  return { title: "Shop all snacks", description: "Snacks made from nature's humblest ingredients. Free shipping on orders above ₹499.", ...(hasSearch ? { robots: { index: false, follow: true } } : {}), ...(getPublicSiteUrl() ? { alternates: { canonical: "/shop" } } : {}) };
+  return { title: "Shop all snacks", description: "Snacks made from nature's humblest ingredients.", ...(hasSearch ? { robots: { index: false, follow: true } } : {}), ...(getPublicSiteUrl() ? { alternates: { canonical: "/shop" } } : {}) };
 }
 export default async function ShopPage({ searchParams }: Props) {
   return ShopPageContent({ searchParams });
