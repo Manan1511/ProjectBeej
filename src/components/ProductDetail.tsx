@@ -129,7 +129,7 @@ export function ProductDetail({ product, faqs, reviews }: { product: BeejProduct
               <button className="button button-dark" type="button" onClick={() => void addToBag(false)} disabled={!available}>Add to bag</button>
             </div>
             <button className="button button-outline buy-now" type="button" onClick={() => void addToBag(true)} disabled={!available || buyingNow}>{buyingNow ? "Opening checkout…" : "Buy now"}</button>
-            <p className="shipping-copy">Secure checkout, shipping options and payment are handled by Shopify.</p>
+            <p className="shipping-copy">Secure checkout. Delivery charge is worked out for your PIN code at checkout.</p>
             <p className="form-message" role="status">{cartSnapshot.message || message}</p>
 
             <section className="product-accordions" aria-label="Product information">

@@ -25,7 +25,7 @@ const homeBadges: Record<string, string> = {
 };
 
 const productUnits: Record<string, string> = {
-  "classic-makhana": "70g pouch",
+  "classic-makhana": "230g pouch",
 };
 
 const shopHoverImageFallbacks: Record<string, string> = {
