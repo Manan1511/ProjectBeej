@@ -87,3 +87,36 @@ describe("shiprocket PIN serviceability", () => {
     await expect(checkPincodeServiceability("110001")).rejects.toMatchObject({ status: 502 });
   });
 });
+
+describe("shiprocket courier choice", () => {
+  const fetchMock = vi.fn();
+  const rateReply = (...couriers: Array<{ id: number; rate: number; days: number }>) => reply({
+    status: 200,
+    data: { available_courier_companies: couriers.map(({ id, rate, days }) => ({ courier_company_id: id, courier_name: `Courier ${id}`, rate, etd_hours: days * 24, estimated_delivery_days: days })) },
+  });
+  const parcel = { weightKg: 0.25, lengthCm: 17, widthCm: 11, heightCm: 11 };
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("SHIPROCKET_API_EMAIL", "api@example.com");
+    vi.stubEnv("SHIPROCKET_API_PASSWORD", "pa#ss");
+    vi.stubEnv("SHIPROCKET_PICKUP_PINCODE", "395003");
+  });
+  afterEach(() => {
+    fetchMock.mockReset();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("picks the cheapest courier that delivers within four days", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(rateReply({ id: 1, rate: 489.24, days: 2 }, { id: 2, rate: 240.5, days: 4 }, { id: 3, rate: 120, days: 6 }));
+    const { quoteShiprocketRate } = await load();
+    await expect(quoteShiprocketRate("400001", parcel)).resolves.toEqual({ courierId: 2, title: "Courier 2", amount: "240.50", etaHours: 96 });
+  });
+
+  it("falls back to the fastest courier when none delivers within four days", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(rateReply({ id: 4, rate: 100, days: 7 }, { id: 5, rate: 300, days: 5 }));
+    const { quoteShiprocketRate } = await load();
+    await expect(quoteShiprocketRate("781008", parcel)).resolves.toMatchObject({ courierId: 5, amount: "300.00" });
+  });
+});

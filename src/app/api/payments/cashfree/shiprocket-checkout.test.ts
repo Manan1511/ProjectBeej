@@ -107,7 +107,7 @@ describe("Shiprocket Cashfree checkout", () => {
       if (url.includes("/courier/serviceability/")) {
         parcelQueries.push(Object.fromEntries(new URL(url).searchParams));
         return Response.json({ status: 200, data: { available_courier_companies: [
-          { courier_company_id: 10, courier_name: "Delhivery Air", rate: 101.72, etd_hours: 72 },
+          { courier_company_id: 10, courier_name: "Delhivery Air", rate: 151.72, etd_hours: 72 },
           { courier_company_id: 1, courier_name: "Blue Dart Air", rate, etd_hours: 48 },
           { courier_company_id: 3, courier_name: "Blocked", rate: 23, etd_hours: 12, blocked: 1 },
         ] } });
@@ -134,7 +134,7 @@ describe("Shiprocket Cashfree checkout", () => {
     vi.unstubAllGlobals();
   });
 
-  it("uses the fastest courier for the packed Buy Now cart and passes the identical rate to payment", async () => {
+  it("uses the quoted courier for the packed Buy Now cart and passes the identical rate to payment", async () => {
     const response = await getDelivery(request(checkout));
     expect(response.status).toBe(200);
     const quote = await response.json();

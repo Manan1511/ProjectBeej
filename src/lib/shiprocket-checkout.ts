@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { quoteFastestShiprocketRate, ShiprocketError, type ShiprocketParcel, type ShiprocketRate } from "@/lib/shiprocket";
+import { quoteShiprocketRate, ShiprocketError, type ShiprocketParcel, type ShiprocketRate } from "@/lib/shiprocket";
 import { getSiteSettings, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import type { ShopifyCart, SiteSettings } from "@/lib/types";
 import type { CashfreeCheckoutBuyer } from "@/lib/cashfree-shopify";
@@ -55,7 +55,7 @@ export function checkoutParcel(cart: ShopifyCart, packUnits: Record<string, numb
 export async function getCheckoutShiprocketRate(cart: ShopifyCart, pin: string) {
   // Published bag sizes from the admin panel; if settings can't be read, quote from weight rather than block checkout.
   const { packUnits } = await getSiteSettings().catch((): SiteSettings => ({}));
-  return quoteFastestShiprocketRate(pin, checkoutParcel(cart, packUnits));
+  return quoteShiprocketRate(pin, checkoutParcel(cart, packUnits));
 }
 
 type QuoteDetails = {
