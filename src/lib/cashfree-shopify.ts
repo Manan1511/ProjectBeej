@@ -2,7 +2,7 @@ import "server-only";
 import { cashfreeAmountMatches, type CashfreeEnvironment } from "@/lib/cashfree-core";
 import { getShopifyAdminAccessToken, getShopifyAdminStoreDomain } from "@/lib/shopify-admin-auth";
 import type { ShopifyCart } from "@/lib/types";
-import type { ShiprocketRate } from "@/lib/shiprocket";
+import type { ShiprocketParcel, ShiprocketRate } from "@/lib/shiprocket";
 import type { ShopifyCheckoutAddress, ShopifyDeliveryCartQuote, ShopifyDeliveryOption } from "@/lib/storefront";
 
 type ShopifyGraphqlError = { message?: string };
@@ -30,6 +30,8 @@ export type CashfreeDraftState = {
   extraPaymentIds: string[];
   shopifyOrderId?: string;
   shiprocketCourierId?: number;
+  /** The packed bag the delivery charge was quoted for; written to the order note for Ship Now. */
+  parcel?: ShiprocketParcel;
 };
 
 export type CashfreeDraftLine = {
@@ -238,7 +240,7 @@ export async function calculateCashfreeShiprocketTotal(details: DraftCheckoutDet
 
 export type DraftDelivery =
   | { deliveryQuote: ShopifyDeliveryCartQuote; deliverySelections: Array<{ deliveryGroupId: string; deliveryOptionHandle: string }> }
-  | { carrierShipping: ShiprocketRate; expectedTotal: number };
+  | { carrierShipping: ShiprocketRate; parcel: ShiprocketParcel; expectedTotal: number };
 
 export async function createCashfreeDraftQuote(input: DraftCheckoutDetails & DraftDelivery & {
   orderId: string;
@@ -269,7 +271,7 @@ export async function createCashfreeDraftQuote(input: DraftCheckoutDetails & Dra
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     extraPaymentIds: [],
-    ...("carrierShipping" in input ? { shiprocketCourierId: input.carrierShipping.courierId } : {}),
+    ...("carrierShipping" in input ? { shiprocketCourierId: input.carrierShipping.courierId, parcel: input.parcel } : {}),
   };
 
   const data = await adminGraphql<{
@@ -359,11 +361,23 @@ export function parseCashfreeDraftState(value: string): CashfreeDraftState | nul
       || !Array.isArray(extraPaymentIds) || extraPaymentIds.some((id) => typeof id !== "string" || !/^\d{1,32}$/.test(id))
       || (state.paymentId !== undefined && (typeof state.paymentId !== "string" || !/^\d{1,32}$/.test(state.paymentId)))
       || (state.shiprocketCourierId !== undefined && (!Number.isSafeInteger(state.shiprocketCourierId) || state.shiprocketCourierId < 1))
+      || (state.parcel !== undefined && !validParcel(state.parcel))
       || typeof state.createdAt !== "string" || typeof state.updatedAt !== "string") return null;
     return { ...state, environment, extraPaymentIds: [...new Set(extraPaymentIds)] } as CashfreeDraftState;
   } catch {
     return null;
   }
+}
+
+function validParcel(value: unknown): value is ShiprocketParcel {
+  const parcel = value as Partial<Record<keyof ShiprocketParcel, unknown>> | null;
+  return !!parcel && typeof parcel === "object"
+    && (["weightKg", "lengthCm", "widthCm", "heightCm"] as const).every((key) => typeof parcel[key] === "number" && Number.isFinite(parcel[key]) && (parcel[key] as number) > 0);
+}
+
+/** "34 x 23 x 11 cm, 1.015 kg": the packed bag, in the order Shiprocket's Ship Now asks for it. */
+function describeParcel({ lengthCm, widthCm, heightCm, weightKg }: ShiprocketParcel): string {
+  return `${lengthCm} x ${widthCm} x ${heightCm} cm, ${weightKg.toFixed(3)} kg`;
 }
 
 function normalized(value: string | null | undefined): string {
@@ -641,7 +655,7 @@ function buildCashfreeOrderInput(
         value: JSON.stringify(normalizedExtraPaymentIds),
       }],
     } : {}),
-    note: `Cashfree ${environment === "sandbox" ? "sandbox " : ""}payment ${orderId}; payment ${paymentId}${reviewRequired ? `; duplicate capture review required (${normalizedExtraPaymentIds.length} extra capture IDs stored in beej.cashfree_extra_payment_ids)` : ""}`,
+    note: `Cashfree ${environment === "sandbox" ? "sandbox " : ""}payment ${orderId}; payment ${paymentId}${draftState.parcel ? `; packed ${describeParcel(draftState.parcel)}` : ""}${reviewRequired ? `; duplicate capture review required (${normalizedExtraPaymentIds.length} extra capture IDs stored in beej.cashfree_extra_payment_ids)` : ""}`,
     shippingAddress: {
       firstName: address.firstName,
       lastName: address.lastName,

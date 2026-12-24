@@ -58,9 +58,10 @@ export async function POST(request: NextRequest) {
       let currentCart = cartBeforeShipping;
       let draftDelivery: DraftDelivery;
       if (deliveryQuoteToken) {
-        const shipping = selectShiprocketRate(await getCheckoutShiprocketQuote(currentCart, shopifyAddress.zip), courierId);
+        const shiprocketQuote = await getCheckoutShiprocketQuote(currentCart, shopifyAddress.zip);
+        const shipping = selectShiprocketRate(shiprocketQuote, courierId);
         const expectedTotal = readShiprocketQuoteTotal({ cart: currentCart, address: shopifyAddress, buyer, shipping }, deliveryQuoteToken, config.sessionSecret);
-        draftDelivery = { carrierShipping: shipping, expectedTotal };
+        draftDelivery = { carrierShipping: shipping, parcel: shiprocketQuote.parcel, expectedTotal };
       } else {
         if (!deliverySelections) return json({ error: "Check delivery again before paying." }, 409);
         const delivery = await getShopifyDeliveryOptions(cartId, shopifyAddress, buyerIp);

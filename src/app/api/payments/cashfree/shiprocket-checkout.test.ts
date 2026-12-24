@@ -152,7 +152,10 @@ describe("Shiprocket Cashfree checkout", () => {
     expect(mocks.getCart).toHaveBeenCalledWith("buy-now", undefined);
     expect(mocks.getShopifyDeliveryOptions).not.toHaveBeenCalled();
     expect(draftInputs[0]?.shippingLine).toEqual({ title: "Blue Dart Air", priceWithCurrency: { amount: "132.84", currencyCode: "INR" } });
-    expect(JSON.parse(draftInputs[0]!.metafields[0]!.value)).toMatchObject({ shiprocketCourierId: 1 });
+    expect(JSON.parse(draftInputs[0]!.metafields[0]!.value)).toMatchObject({
+      shiprocketCourierId: 1,
+      parcel: { weightKg: 0.25, lengthCm: 20, widthCm: 12, heightCm: 10 },
+    });
     expect(mocks.createCashfreeOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 730.84 }), attemptId);
   });
 
