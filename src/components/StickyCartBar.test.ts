@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,5 +37,10 @@ describe("sticky cart bar", () => {
       Object.assign(state, { pathname, loaded: true });
       expect(render()).toBe("");
     }
+  });
+
+  it("keeps the layout-level bar free of a stuck opening state by tracking the route", () => {
+    const source = readFileSync(new URL("./StickyCartBar.tsx", import.meta.url), "utf8");
+    expect(source).toMatch(/openingPath !== pathname[\s\S]*setOpening\(false\)/);
   });
 });

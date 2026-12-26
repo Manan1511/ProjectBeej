@@ -13,6 +13,12 @@ export function StickyCartBar() {
   const router = useRouter();
   const snapshot = useCartSnapshot();
   const [opening, setOpening] = useState(false);
+  const [openingPath, setOpeningPath] = useState(pathname);
+  // The bar lives in the layout, so it survives navigation; clear "Opening…" once the route changes.
+  if (openingPath !== pathname) {
+    setOpeningPath(pathname);
+    setOpening(false);
+  }
   const cart = snapshot.cart;
   const count = cart?.totalQuantity || 0;
 
