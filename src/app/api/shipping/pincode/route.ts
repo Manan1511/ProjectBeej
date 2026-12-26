@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkoutRequestIsSameOrigin, readBoundedCheckoutJson } from "@/lib/cashfree-checkout-handler";
+import { allowIpRequest } from "@/lib/ip-rate-limit";
 import { checkPincodeServiceability, ShiprocketError } from "@/lib/shiprocket";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function POST(request: NextRequest) {
   const parsed = pincodeSchema.safeParse(body.value);
   if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "Enter a valid six-digit PIN code." }, 400);
 
+  if (!await allowIpRequest("pincode", 30)) return json({ error: "Too many PIN code checks. Wait a minute, then try again." }, 429);
   try {
     return json(await checkPincodeServiceability(parsed.data.pin));
   } catch (error) {

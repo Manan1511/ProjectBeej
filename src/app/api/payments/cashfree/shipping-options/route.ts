@@ -3,6 +3,7 @@ import { readStoredBuyNowCartId, readStoredCartId } from "@/lib/cart-cookie";
 import { cashfreeCheckoutConfigured, getCashfreeConfig } from "@/lib/cashfree-core";
 import { cashfreeShippingOptionsSchema, checkoutPublicError, checkoutRequestIsSameOrigin, checkoutValidationErrors, readBoundedCheckoutJson, resolveCashfreeRequestOrigin } from "@/lib/cashfree-checkout-handler";
 import { getShopifyCart, getShopifyDeliveryOptions, selectShopifyDeliveryOptions, type ShopifyCheckoutAddress } from "@/lib/storefront";
+import { allowIpRequest } from "@/lib/ip-rate-limit";
 import { requestBuyerIp } from "@/lib/request-ip";
 import { calculateCashfreeShiprocketTotal } from "@/lib/cashfree-shopify";
 import { getCheckoutShiprocketQuote, selectShiprocketRate, shiprocketCheckoutEnabled, shiprocketQuoteToken } from "@/lib/shiprocket-checkout";
@@ -18,6 +19,7 @@ export async function POST(request: NextRequest) {
   const config = getCashfreeConfig();
   if (!cashfreeCheckoutConfigured() || !config) return json({ error: "Checkout is temporarily unavailable." }, 503);
   if (!resolveCashfreeRequestOrigin(request, config.environment)) return json({ error: config.environment === "production" ? "Live checkout is only available from the secure Project Beej website." : "Invalid checkout origin." }, 403);
+  if (!await allowIpRequest("shipping-options", 30)) return json({ error: "Too many delivery quotes. Wait a minute, then try again." }, 429);
   try {
     const body = await readBoundedCheckoutJson(request);
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);
