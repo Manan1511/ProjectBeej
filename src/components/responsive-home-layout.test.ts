@@ -16,14 +16,30 @@ describe("responsive home layout", () => {
     expect(item).toMatch(/padding-inline-end:\s*var\(--benefit-gap\)/);
   });
 
-  it("scales the mobile squad portraits to the same visual height", () => {
+  it("sizes the salt-pepper mascot around its transparent image canvas", () => {
     const portraitRule = globalStyles.match(/\.artifact-team \.squad-card-art \.squad-card-mascot\s*\{([^}]*)\}/)?.[1] ?? "";
-    const toneRules = ["cheese", "salt-pepper"].map((tone) =>
-      globalStyles.match(new RegExp(`\\.artifact-team \\.squad-card\\[data-squad-tone="${tone}"\\] \\.squad-card-mascot\\s*\\{([^}]*)\\}`))?.[1] ?? "",
-    );
+    const saltPepperRule = globalStyles.match(
+      /\.artifact-team \.squad-card\[data-squad-tone="salt-pepper"\] \.squad-card-mascot\s*\{([^}]*)\}/,
+    )?.[1] ?? "";
+    const saltPepperArtRule = globalStyles.match(
+      /\.artifact-team \.squad-card\[data-squad-tone="salt-pepper"\] \.squad-card-art\s*\{([^}]*)\}/,
+    )?.[1] ?? "";
+    const mobileSaltPepperRule = globalStyles.match(
+      /@media \(max-width: 430px\) \{[\s\S]*?\.artifact-team \.squad-card\[data-squad-tone="salt-pepper"\] \.squad-card-mascot\s*\{([^}]*)\}/,
+    )?.[1] ?? "";
+    const mobileSaltPepperArtRule = globalStyles.match(
+      /@media \(max-width: 430px\) \{[\s\S]*?\.artifact-team \.squad-card\[data-squad-tone="salt-pepper"\] \.squad-card-art\s*\{([^}]*)\}/,
+    )?.[1] ?? "";
+    const cheeseRule = globalStyles.match(
+      /@media \(max-width: 430px\) \{[\s\S]*?\.artifact-team \.squad-card\[data-squad-tone="cheese"\] \.squad-card-mascot\s*\{([^}]*)\}/,
+    )?.[1] ?? "";
 
     expect(portraitRule).toMatch(/scale\(var\(--squad-mascot-scale,\s*1\)\)/);
-    expect(toneRules.every((rule) => /--squad-mascot-scale:\s*(?:0)?\.\d+/.test(rule))).toBe(true);
+    expect(saltPepperRule).toMatch(/--squad-mascot-scale:\s*1\.75/);
+    expect(saltPepperArtRule).toMatch(/top:\s*clamp\(52px,\s*9vw,\s*80px\)/);
+    expect(mobileSaltPepperRule).toMatch(/--squad-mascot-scale:\s*1\.55/);
+    expect(mobileSaltPepperArtRule).toMatch(/top:\s*40px/);
+    expect(cheeseRule).toMatch(/--squad-mascot-scale:\s*\.72/);
   });
 
   it("fades homepage product cards to their alternate image on hover", () => {

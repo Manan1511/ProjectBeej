@@ -860,8 +860,10 @@ a { transition: color .18s ease; }
 .artifact-team .squad-card[data-squad-tone="peri"] { --squad-panel: #f5d1c5; }
 .artifact-team .squad-card[data-squad-tone="cheese"] { --squad-panel: #fbe6b2; }
 .artifact-team .squad-card[data-squad-tone="salt-pepper"] { --squad-panel: #f6d2d6; }
+.artifact-team .squad-card[data-squad-tone="salt-pepper"] .squad-card-mascot { --squad-mascot-scale: 1.75; }
 .artifact-team .squad-card[data-squad-tone="pudina"] { --squad-panel: #d4e9c9; }
 .artifact-team .squad-card-art { position: absolute; z-index: 1; top: clamp(-40px, -2.4vw, -26px); left: 50%; width: 100%; height: clamp(250px, 19vw, 300px); overflow: visible; background: transparent; aspect-ratio: auto; transform: translateX(-50%); }
+.artifact-team .squad-card[data-squad-tone="salt-pepper"] .squad-card-art { top: clamp(52px, 9vw, 80px); }
 .artifact-team .squad-card-art .squad-card-mascot { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 0; object-fit: contain; object-position: center bottom; transform: scale(var(--squad-mascot-scale, 1)); transform-origin: center bottom; transition: transform .35s var(--ease-beej); }
 .artifact-team .squad-card-copy { position: relative; z-index: 2; display: flex; width: 100%; min-height: 465px; flex-direction: column; align-items: flex-start; overflow: visible; aspect-ratio: auto; background: transparent; padding: clamp(248px, 18vw, 276px) clamp(18px, 2vw, 28px) 27px; }
 .artifact-team .squad-card-copy > span { display: block; margin: 0 0 10px; color: var(--sage-dark); font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
@@ -985,7 +987,8 @@ a { transition: color .18s ease; }
 }
 @media (max-width: 430px) {
   .artifact-team .squad-card[data-squad-tone="cheese"] .squad-card-mascot { --squad-mascot-scale: .72; }
-  .artifact-team .squad-card[data-squad-tone="salt-pepper"] .squad-card-mascot { --squad-mascot-scale: .78; }
+  .artifact-team .squad-card[data-squad-tone="salt-pepper"] .squad-card-mascot { --squad-mascot-scale: 1.55; }
+  .artifact-team .squad-card[data-squad-tone="salt-pepper"] .squad-card-art { top: 40px; }
   .artifact-team .squad-card[data-squad-tone="pudina"] .squad-card-mascot { --squad-mascot-scale: .9; }
   .artifact-home-inner { padding: 38px 16px 69px; }
   .artifact-home-copy { width: min(100%, calc(100vw - 32px)); }

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 const squad = [
   { image: "squad-lifter-hq.png", name: "The Lifter" },
   { image: "squad-skater-hq.png", name: "The Skater" },
-  { image: "himalayan-salt-pepper-mascot.png", name: "The Striker" },
+  { image: "himalayan-salt-pepper-mascot-balanced.png", name: "The Striker" },
   { image: "squad-pickleball-hq.png", name: "The Smasher" },
 ];
 

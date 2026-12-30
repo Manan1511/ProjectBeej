@@ -13,7 +13,7 @@ import { createCommerceItem, emitCommerceEvent } from "@/lib/tracking-client";
 const skins: Record<string, { tint: string; mascot: string; player: string }> = {
   "peri-peri": { tint: "#F5A287", mascot: "/assets/squad-lifter-hq.png", player: "The Lifter" },
   cheese: { tint: "#FFD98E", mascot: "/assets/squad-skater-hq.png", player: "The Skater" },
-  "himalayan-salt-pepper": { tint: "#F7B3BB", mascot: "/assets/himalayan-salt-pepper-mascot.png", player: "The Striker" },
+  "himalayan-salt-pepper": { tint: "#F7B3BB", mascot: "/assets/himalayan-salt-pepper-mascot-balanced.png", player: "The Striker" },
   pudina: { tint: "#B9DCA3", mascot: "/assets/squad-pickleball-hq.png", player: "The Smasher" },
   "classic-makhana": { tint: "#C4D19B", mascot: "/assets/makhana-lotus.png", player: "The Original" },
 };

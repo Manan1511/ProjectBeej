@@ -82,17 +82,17 @@ describe("commerce presentation preserves Shopify purchase safeguards", () => {
     expect(markup).not.toMatch(/gluten[ -]?free|high[ -]?protein|jain-friendly|healthy/i);
   });
 
-  it("keeps both purchase actions disabled when the Shopify variant is unavailable", () => {
+  it("shows the sold-out state without purchase controls when the Shopify variant is unavailable", () => {
     const markup = renderToStaticMarkup(createElement(ProductDetail, {
       product: { ...product(false, false), handle: "cream-onion", title: "Cream & Onion" },
       faqs: [],
       reviews: [],
     }));
-    const addButton = markup.match(/<button[^>]*>Add to bag<\/button>/)?.[0] ?? "";
-    const buyButton = markup.match(/<button[^>]*>Buy now<\/button>/)?.[0] ?? "";
-
-    expect(addButton).toContain("disabled");
-    expect(buyButton).toContain("disabled");
+    const soldOutButton = markup.match(/<button[^>]*>Sold out<\/button>/)?.[0] ?? "";
+    expect(soldOutButton).toContain("disabled");
+    expect(markup).not.toContain("quantity-stepper");
+    expect(markup).not.toContain("Add to bag");
+    expect(markup).not.toContain("Buy now");
     expect(markup).toContain("product-detail-sold-out-badge");
     expect(markup).toContain("Sold out");
     expect(markup).not.toContain("Currently unavailable");

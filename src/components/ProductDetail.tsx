@@ -13,7 +13,7 @@ import { variantIdFromSearch } from "@/lib/product-variant";
 const fallbackSkins: Record<string, { tint: string; mascot: string; player: string }> = {
   "peri-peri": { tint: "#F5A287", mascot: "/assets/squad-lifter-hq.png", player: "The Lifter" },
   cheese: { tint: "#FFD98E", mascot: "/assets/squad-skater-hq.png", player: "The Skater" },
-  "himalayan-salt-pepper": { tint: "#F7B3BB", mascot: "/assets/himalayan-salt-pepper-mascot.png", player: "The Striker" },
+  "himalayan-salt-pepper": { tint: "#F7B3BB", mascot: "/assets/himalayan-salt-pepper-mascot-balanced.png", player: "The Striker" },
   pudina: { tint: "#B9DCA3", mascot: "/assets/squad-pickleball-hq.png", player: "The Smasher" },
   "classic-makhana": { tint: "#C4D19B", mascot: "/assets/makhana-lotus.png", player: "The Original" },
 };
@@ -126,12 +126,14 @@ export function ProductDetail({ product, faqs, reviews }: { product: BeejProduct
             }}>{product.variants.map((item) => <option key={item.id} value={item.id} disabled={!item.availableForSale}>{item.title}{item.availableForSale ? "" : " · unavailable"}</option>)}</select></label> : null}
             {product.preview ? <div className="preview-inline">This is a design preview. Pack size, final price, tax, stock and product facts must be confirmed in Shopify before orders open.</div> : null}
             <p className={`availability${soldOut ? " is-sold-out" : ""}`} aria-live="polite">{product.preview ? "Preview only · no purchase available" : soldOut ? "Sold out" : "Ready to add to your bag"}</p>
-            <div className="purchase-row">
-              <div className="quantity-stepper" aria-label="Choose quantity"><button type="button" aria-label="Decrease quantity" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={quantity <= 1}>−</button><span aria-live="polite">{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => setQuantity(Math.min(10, quantity + 1))} disabled={quantity >= 10}>+</button></div>
-              <button className="button button-dark" type="button" onClick={() => void addToBag(false)} disabled={!available}>Add to bag</button>
-            </div>
-            <button className="button button-outline buy-now" type="button" onClick={() => void addToBag(true)} disabled={!available || buyingNow}>{buyingNow ? "Opening checkout…" : "Buy now"}</button>
-            <p className="shipping-copy">Secure checkout. Delivery charge is worked out for your PIN code at checkout.</p>
+            {soldOut ? <button className="button button-dark buy-now" type="button" disabled aria-disabled="true">Sold out</button> : <>
+              <div className="purchase-row">
+                <div className="quantity-stepper" aria-label="Choose quantity"><button type="button" aria-label="Decrease quantity" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={quantity <= 1}>−</button><span aria-live="polite">{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => setQuantity(Math.min(10, quantity + 1))} disabled={quantity >= 10}>+</button></div>
+                <button className="button button-dark" type="button" onClick={() => void addToBag(false)} disabled={!available}>Add to bag</button>
+              </div>
+              <button className="button button-outline buy-now" type="button" onClick={() => void addToBag(true)} disabled={!available || buyingNow}>{buyingNow ? "Opening checkout…" : "Buy now"}</button>
+              <p className="shipping-copy">Secure checkout. Delivery charge is worked out for your PIN code at checkout.</p>
+            </>}
             <p className="form-message" role="status">{cartSnapshot.message || message}</p>
 
             <section className="product-accordions" aria-label="Product information">
