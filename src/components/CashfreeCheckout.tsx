@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import type { CashfreeCheckoutSource, CashfreeEnvironment } from "@/lib/cashfree-core";
-import type { ShiprocketRate } from "@/lib/shiprocket";
+import type { ShiprocketDeliveryOption, ShiprocketDeliverySpeed, ShiprocketRate } from "@/lib/shiprocket";
 import type { AddressSuggestion } from "@/lib/geoapify-address";
 import { CheckoutAddressField } from "@/components/CheckoutAddressField";
 
@@ -15,8 +15,8 @@ type DeliverySelection = { deliveryGroupId: string; deliveryOptionHandle: string
 type Buyer = { firstName: string; lastName: string; email: string; phone: string };
 type Address = { address1: string; address2: string; city: string; province: string; zip: string };
 type Quote = { amount: string; currencyCode: string } & (
-  | { carrier: ShiprocketRate; deliveryQuoteToken: string }
-  | { carrier?: undefined; deliveryQuoteToken?: undefined }
+  | { carrier: ShiprocketRate; deliverySpeed: ShiprocketDeliverySpeed; deliveryQuoteToken: string }
+  | { carrier?: undefined; deliverySpeed?: undefined; deliveryQuoteToken?: undefined }
 );
 type PinStatus =
   | { state: "idle" | "checking" | "unknown" }
@@ -161,7 +161,8 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
   const [groups, setGroups] = useState<DeliveryGroup[]>([]);
   const [selections, setSelections] = useState<DeliverySelection[]>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [carriers, setCarriers] = useState<ShiprocketRate[]>([]);
+  const [deliveryOptions, setDeliveryOptions] = useState<ShiprocketDeliveryOption[]>([]);
+  const [selectedDeliverySpeed, setSelectedDeliverySpeed] = useState<ShiprocketDeliverySpeed>("standard");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -219,7 +220,8 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     attemptId.current = null;
     setQuote(null);
     setGroups([]);
-    setCarriers([]);
+    setDeliveryOptions([]);
+    setSelectedDeliverySpeed("standard");
     setSelections([]);
   }
 
@@ -239,7 +241,8 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     attemptId.current = null;
     setQuote(null);
     setGroups([]);
-    setCarriers([]);
+    setDeliveryOptions([]);
+    setSelectedDeliverySpeed("standard");
     setSelections([]);
     if (fields.includes("zip")) void checkPincode(nextAddress.zip.trim());
   }
@@ -286,37 +289,41 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     }
   }
 
-  function checkoutBody(deliverySelections?: DeliverySelection[], courierId?: number) {
+  function checkoutBody(deliverySelections?: DeliverySelection[], deliverySpeed?: ShiprocketDeliverySpeed) {
     return {
       source,
       buyer,
       address,
       ...(deliverySelections ? { deliverySelections } : {}),
-      ...(courierId ? { courierId } : {}),
+      ...(deliverySpeed ? { deliverySpeed } : {}),
     };
   }
 
-  type CarrierQuote = { carriers?: ShiprocketRate[]; carrier?: ShiprocketRate; total?: Pick<Quote, "amount" | "currencyCode">; deliveryQuoteToken?: string };
+  type CarrierQuote = { deliveryOptions?: ShiprocketDeliveryOption[]; deliverySpeed?: ShiprocketDeliverySpeed; carrier?: ShiprocketRate; total?: Pick<Quote, "amount" | "currencyCode">; deliveryQuoteToken?: string };
 
   function applyCarrierQuote(result: CarrierQuote): boolean {
-    if (!result.carriers?.length || !result.carrier || result.total?.currencyCode !== "INR" || !result.deliveryQuoteToken) return false;
+    const options = result.deliveryOptions;
+    const hasStandard = options?.some((option) => option.speed === "standard" && option.rate);
+    const hasPrime = options?.some((option) => option.speed === "prime");
+    if (!options || options.length !== 2 || !hasStandard || !hasPrime || !result.deliverySpeed || !result.carrier || result.total?.currencyCode !== "INR" || !result.deliveryQuoteToken) return false;
     setGroups([]);
     setSelections([]);
-    setCarriers(result.carriers);
-    setQuote({ ...result.total, carrier: result.carrier, deliveryQuoteToken: result.deliveryQuoteToken });
+    setDeliveryOptions(options);
+    setSelectedDeliverySpeed(result.deliverySpeed);
+    setQuote({ ...result.total, carrier: result.carrier, deliverySpeed: result.deliverySpeed, deliveryQuoteToken: result.deliveryQuoteToken });
     return true;
   }
 
-  async function chooseCarrier(courierId: number) {
+  async function chooseDeliverySpeed(speed: ShiprocketDeliverySpeed) {
     attemptId.current = null;
+    setSelectedDeliverySpeed(speed);
     setQuote(null);
     setBusy(true);
     setMessage("");
     try {
-      const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody(undefined, courierId)) as CarrierQuote;
+      const result = await postJson("/api/payments/cashfree/shipping-options", checkoutBody(undefined, speed)) as CarrierQuote;
       if (!applyCarrierQuote(result)) throw new Error("We couldn't calculate the order total. Check delivery and try again.");
     } catch (error) {
-      setCarriers([]);
       showRequestError(error, "The delivery total could not be updated. Check delivery and try again.");
     } finally {
       setBusy(false);
@@ -386,7 +393,7 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     try {
       if (!attemptId.current) attemptId.current = crypto.randomUUID();
       const result = await postJson("/api/payments/cashfree/create-order", {
-        ...checkoutBody(quote.carrier ? undefined : selections, quote.carrier?.courierId),
+        ...checkoutBody(quote.carrier ? undefined : selections, quote.carrier ? quote.deliverySpeed : undefined),
         ...(quote.carrier ? { deliveryQuoteToken: quote.deliveryQuoteToken } : {}),
         attemptId: attemptId.current,
       }) as { orderId?: string; paymentSessionId?: string; mode?: string };
@@ -405,7 +412,8 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
     } catch (error) {
       if (quote.carrier && error instanceof CheckoutApiError && [409, 422].includes(error.status ?? 0)) {
         setQuote(null);
-        setCarriers([]);
+        setDeliveryOptions([]);
+        setSelectedDeliverySpeed("standard");
         attemptId.current = null;
       }
       showRequestError(error, "We couldn't open payment. Try again.");
@@ -445,15 +453,18 @@ export function CashfreeCheckout({ enabled, environment, productionSiteRequired,
           <button className="button button-outline" type="submit" disabled={busy}>{busy ? "Checking delivery…" : "CHECK DELIVERY OPTIONS"}</button>
         </form>
 
-        {groups.length || carriers.length ? <div className="cashfree-delivery-options">
+        {groups.length || deliveryOptions.length ? <div className="cashfree-delivery-options">
           <h2>Delivery method</h2>
-          {carriers.length ? <>
-            <label>Delivery partner<select value={quote?.carrier?.courierId ?? ""} disabled={busy} onChange={(event) => void chooseCarrier(Number(event.target.value))}>
-              {quote?.carrier ? null : <option value="" disabled>Updating…</option>}
-              {carriers.map((carrier) => <option key={carrier.courierId} value={carrier.courierId}>{carrier.title} · {money(carrier.amount)} · {deliveryDays(carrier.etaHours)}</option>)}
-            </select></label>
-            {quote?.carrier ? <p className="checkout-note">Estimated delivery in {deliveryDays(quote.carrier.etaHours)}</p> : null}
-          </> : null}
+          {deliveryOptions.length ? <fieldset className="cashfree-shipping-choices" disabled={busy}>
+            <legend>Choose a delivery speed</legend>
+            {deliveryOptions.map((option) => <label className={`cashfree-shipping-choice${selectedDeliverySpeed === option.speed ? " is-selected" : ""}${option.rate ? "" : " is-unavailable"}`} key={option.speed}>
+              <input type="radio" name="cashfree-delivery-speed" value={option.speed} checked={selectedDeliverySpeed === option.speed} disabled={busy || !option.rate} onChange={() => void chooseDeliverySpeed(option.speed)} />
+              <span className="cashfree-shipping-choice-copy">
+                <span className="cashfree-shipping-choice-heading"><strong>{option.title}</strong>{option.rate ? <strong>{money(option.rate.amount)}</strong> : null}</span>
+                {option.rate ? <small>{option.speed === "prime" ? "Cheapest under 4 days" : "Lowest price"} · {option.rate.title} · {deliveryDays(option.rate.etaHours)}</small> : <small>Not available for this PIN code</small>}
+              </span>
+            </label>)}
+          </fieldset> : null}
           {groups.map((group, index) => <label key={group.id}>Delivery option {groups.length > 1 ? index + 1 : ""}<select value={selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle || ""} onChange={(event) => updateSelection(group.id, event.target.value)}>
             {group.options.map((option) => <option key={option.handle} value={option.handle}>{option.title} · {money(option.amount)}</option>)}
           </select>{group.options.find((option) => option.handle === selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle)?.description ? <small>{group.options.find((option) => option.handle === selections.find((item) => item.deliveryGroupId === group.id)?.deliveryOptionHandle)?.description}</small> : null}</label>)}

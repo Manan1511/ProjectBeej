@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { quoteShiprocketRates, ShiprocketError, type ShiprocketParcel, type ShiprocketQuote, type ShiprocketRate } from "@/lib/shiprocket";
+import { quoteShiprocketRates, ShiprocketError, type ShiprocketDeliveryOption, type ShiprocketDeliverySpeed, type ShiprocketParcel, type ShiprocketQuote, type ShiprocketRate } from "@/lib/shiprocket";
 import { getSiteSettings, type ShopifyCheckoutAddress } from "@/lib/storefront";
 import type { ShopifyCart, SiteSettings } from "@/lib/types";
 import type { CashfreeCheckoutBuyer } from "@/lib/cashfree-shopify";
@@ -62,11 +62,26 @@ export async function getCheckoutShiprocketQuote(cart: ShopifyCart, pin: string)
   return { ...(await quoteShiprocketRates(pin, parcel)), parcel };
 }
 
-/** The courier the customer picked, or the preselected one when none was named. */
-export function selectShiprocketRate({ rates, defaultCourierId }: ShiprocketQuote, courierId?: number): ShiprocketRate {
-  const rate = rates.find((item) => item.courierId === (courierId ?? defaultCourierId));
-  if (!rate) throw new ShiprocketError("That delivery partner is no longer available. Check delivery again.", 409);
-  return rate;
+function cheapestRate(rates: ShiprocketRate[]): ShiprocketRate | null {
+  return [...rates].sort((a, b) => Number(a.amount) - Number(b.amount) || a.etaHours - b.etaHours || a.courierId - b.courierId)[0] ?? null;
+}
+
+/** Only two customer-facing services: the lowest price overall and the lowest price arriving within 96 hours. */
+export function shiprocketDeliveryOptions({ rates }: ShiprocketQuote): ShiprocketDeliveryOption[] {
+  return [
+    { speed: "standard", title: "Standard delivery", rate: cheapestRate(rates) },
+    { speed: "prime", title: "Prime delivery", rate: cheapestRate(rates.filter((rate) => rate.etaHours < 96)) },
+  ];
+}
+
+export function selectShiprocketRate(quote: ShiprocketQuote, speed: ShiprocketDeliverySpeed = "standard"): ShiprocketRate {
+  const option = shiprocketDeliveryOptions(quote).find((item) => item.speed === speed);
+  if (!option?.rate) {
+    throw new ShiprocketError(speed === "prime"
+      ? "Prime delivery is not available for this PIN code. Choose Standard delivery."
+      : "No delivery quote is available for this order. Try again shortly.", 409);
+  }
+  return option.rate;
 }
 
 type QuoteDetails = {

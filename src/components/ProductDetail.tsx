@@ -38,7 +38,8 @@ export function ProductDetail({ product, faqs, reviews }: { product: BeejProduct
   const cartSnapshot = useCartSnapshot();
   const variant = useMemo(() => product.variants.find((item) => item.id === variantId) || product.variants[0], [product.variants, variantId]);
   const price = variant?.price || product.price;
-  const available = !product.preview && Boolean(variant?.availableForSale);
+  const available = !product.preview && product.availableForSale && Boolean(variant?.availableForSale);
+  const soldOut = !product.preview && !available;
 
   useEffect(() => {
     const syncVariantFromUrl = () => {
@@ -97,6 +98,7 @@ export function ProductDetail({ product, faqs, reviews }: { product: BeejProduct
           <div className="product-gallery">
             <div className="product-main-image">
               {product.images[activeImage] ? <Image src={product.images[activeImage].url} alt={product.images[activeImage].alt} fill sizes="(max-width: 760px) 100vw, 54vw" preload={activeImage === 0} /> : <Image className="product-fallback-mascot" src={skin.mascot} alt="" fill sizes="(max-width: 760px) 100vw, 54vw" />}
+              {soldOut ? <span className="product-sold-out-badge product-detail-sold-out-badge" role="status">Sold out</span> : null}
             </div>
             <div className="product-thumbnails" aria-label="Product photos">
               {product.images.map((image, index) => <button key={image.url} type="button" onClick={() => setActiveImage(index)} aria-label={`Show product image ${index + 1}`} aria-pressed={activeImage === index}>
@@ -123,7 +125,7 @@ export function ProductDetail({ product, faqs, reviews }: { product: BeejProduct
               if (selected && selectedItem) emitCommerceEvent({ name: "select_item", currency: selected.price.currencyCode, items: [selectedItem], item_list_name: "Product variant" });
             }}>{product.variants.map((item) => <option key={item.id} value={item.id} disabled={!item.availableForSale}>{item.title}{item.availableForSale ? "" : " · unavailable"}</option>)}</select></label> : null}
             {product.preview ? <div className="preview-inline">This is a design preview. Pack size, final price, tax, stock and product facts must be confirmed in Shopify before orders open.</div> : null}
-            <p className="availability" aria-live="polite">{product.preview ? "Preview only · no purchase available" : available ? "Ready to add to your bag" : "Currently unavailable"}</p>
+            <p className={`availability${soldOut ? " is-sold-out" : ""}`} aria-live="polite">{product.preview ? "Preview only · no purchase available" : soldOut ? "Sold out" : "Ready to add to your bag"}</p>
             <div className="purchase-row">
               <div className="quantity-stepper" aria-label="Choose quantity"><button type="button" aria-label="Decrease quantity" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={quantity <= 1}>−</button><span aria-live="polite">{quantity}</span><button type="button" aria-label="Increase quantity" onClick={() => setQuantity(Math.min(10, quantity + 1))} disabled={quantity >= 10}>+</button></div>
               <button className="button button-dark" type="button" onClick={() => void addToBag(false)} disabled={!available}>Add to bag</button>

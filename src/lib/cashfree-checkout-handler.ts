@@ -53,7 +53,7 @@ export const cashfreeShippingOptionsSchema = z.object({
   buyer: cashfreeBuyerSchema,
   address: cashfreeAddressSchema,
   deliverySelections: deliverySelectionsSchema.optional(),
-  courierId: z.number().int().positive().optional(),
+  deliverySpeed: z.enum(["standard", "prime"]).optional(),
 }).strict();
 
 export const cashfreeCreateOrderSchema = z.object({
@@ -62,9 +62,9 @@ export const cashfreeCreateOrderSchema = z.object({
   address: cashfreeAddressSchema,
   deliverySelections: deliverySelectionsSchema.optional(),
   deliveryQuoteToken: z.string().regex(/^\d{3,9}\.[A-Za-z0-9_-]{43}$/).optional(),
-  courierId: z.number().int().positive().optional(),
+  deliverySpeed: z.enum(["standard", "prime"]).optional(),
   attemptId: z.string().uuid(),
-}).strict().refine(({ deliverySelections, deliveryQuoteToken }) => Boolean(deliverySelections) !== Boolean(deliveryQuoteToken), {
+}).strict().refine(({ deliverySelections, deliveryQuoteToken, deliverySpeed }) => Boolean(deliverySelections) !== Boolean(deliveryQuoteToken) && (!deliverySpeed || Boolean(deliveryQuoteToken)), {
   message: "Check delivery before paying.",
 });
 

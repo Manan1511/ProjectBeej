@@ -69,11 +69,13 @@ describe("Shiprocket Cashfree checkout", () => {
   const parcelQueries: Array<Record<string, string>> = [];
   const draftInputs: Array<{ shippingLine: unknown; metafields: Array<{ value: string }> }> = [];
   let rate: number;
+  let primeEta: number;
 
   beforeEach(() => {
     parcelQueries.length = 0;
     draftInputs.length = 0;
     rate = 132.84;
+    primeEta = 72;
     const environment = {
       CASHFREE_ENVIRONMENT: "sandbox",
       CASHFREE_APP_ID: "cashfree-app",
@@ -107,8 +109,8 @@ describe("Shiprocket Cashfree checkout", () => {
       if (url.includes("/courier/serviceability/")) {
         parcelQueries.push(Object.fromEntries(new URL(url).searchParams));
         return Response.json({ status: 200, data: { available_courier_companies: [
-          { courier_company_id: 10, courier_name: "Delhivery Air", rate: 151.72, etd_hours: 72 },
-          { courier_company_id: 1, courier_name: "Blue Dart Air", rate, etd_hours: 48 },
+          { courier_company_id: 10, courier_name: "Delhivery Air", rate: 151.72, etd_hours: primeEta },
+          { courier_company_id: 1, courier_name: "Blue Dart Surface", rate, etd_hours: 120 },
           { courier_company_id: 3, courier_name: "Blocked", rate: 23, etd_hours: 12, blocked: 1 },
         ] } });
       }
@@ -116,7 +118,7 @@ describe("Shiprocket Cashfree checkout", () => {
       const shippingAmount = variables.input?.shippingLine?.priceWithCurrency?.amount ?? "132.84";
       const totals = { totalPriceSet: money((598 + Number(shippingAmount)).toFixed(2)), totalShippingPriceSet: money(shippingAmount) };
       if (query.includes("draftOrderCalculate")) {
-        expect(variables.input.shippingLine).toEqual(expect.objectContaining({ title: expect.stringMatching(/^(Blue Dart Air|Delhivery Air)$/) }));
+        expect(variables.input.shippingLine).toEqual(expect.objectContaining({ title: expect.stringMatching(/^(Blue Dart Surface|Delhivery Air)$/) }));
         return Response.json({ data: { draftOrderCalculate: { calculatedDraftOrder: totals, userErrors: [] } } });
       }
       if (query.includes("draftOrderCreate")) {
@@ -135,23 +137,23 @@ describe("Shiprocket Cashfree checkout", () => {
     vi.unstubAllGlobals();
   });
 
-  it("uses the quoted courier for the packed Buy Now cart and passes the identical rate to payment", async () => {
+  it("offers Standard and Prime and uses the selected Standard quote for payment", async () => {
     const response = await getDelivery(request(checkout));
     expect(response.status).toBe(200);
     const quote = await response.json();
-    expect(quote).toMatchObject({ carrier: { courierId: 1, amount: "132.84", etaHours: 48 }, total: { amount: "730.84", currencyCode: "INR" } });
-    expect(quote.carriers).toEqual([
-      { courierId: 1, title: "Blue Dart Air", amount: "132.84", etaHours: 48 },
-      { courierId: 10, title: "Delhivery Air", amount: "151.72", etaHours: 72 },
+    expect(quote).toMatchObject({ deliverySpeed: "standard", carrier: { courierId: 1, amount: "132.84", etaHours: 120 }, total: { amount: "730.84", currencyCode: "INR" } });
+    expect(quote.deliveryOptions).toEqual([
+      { speed: "standard", title: "Standard delivery", rate: { courierId: 1, title: "Blue Dart Surface", amount: "132.84", etaHours: 120 } },
+      { speed: "prime", title: "Prime delivery", rate: { courierId: 10, title: "Delhivery Air", amount: "151.72", etaHours: 72 } },
     ]);
-    const payment = await createOrder(request({ ...checkout, attemptId, courierId: 1, deliveryQuoteToken: quote.deliveryQuoteToken }));
+    const payment = await createOrder(request({ ...checkout, attemptId, deliverySpeed: "standard", deliveryQuoteToken: quote.deliveryQuoteToken }));
     expect(payment.status).toBe(200);
     expect(parcelQueries).toEqual(Array(2).fill({
       pickup_postcode: "395003", delivery_postcode: "400001", weight: "0.25", cod: "0", length: "20", breadth: "12", height: "10",
     }));
     expect(mocks.getCart).toHaveBeenCalledWith("buy-now", undefined);
     expect(mocks.getShopifyDeliveryOptions).not.toHaveBeenCalled();
-    expect(draftInputs[0]?.shippingLine).toEqual({ title: "Blue Dart Air", priceWithCurrency: { amount: "132.84", currencyCode: "INR" } });
+    expect(draftInputs[0]?.shippingLine).toEqual({ title: "Blue Dart Surface", priceWithCurrency: { amount: "132.84", currencyCode: "INR" } });
     expect(JSON.parse(draftInputs[0]!.metafields[0]!.value)).toMatchObject({
       shiprocketCourierId: 1,
       parcel: { weightKg: 0.25, lengthCm: 20, widthCm: 12, heightCm: 10 },
@@ -159,31 +161,43 @@ describe("Shiprocket Cashfree checkout", () => {
     expect(mocks.createCashfreeOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 730.84 }), attemptId);
   });
 
-  it("lets the customer pick another delivery partner and ships with that one", async () => {
-    const quote = await (await getDelivery(request({ ...checkout, courierId: 10 }))).json();
+  it("lets the customer choose Prime and ships with its cheapest under-four-day service", async () => {
+    const quote = await (await getDelivery(request({ ...checkout, deliverySpeed: "prime" }))).json();
+    expect(quote.deliverySpeed).toBe("prime");
     expect(quote.carrier).toEqual({ courierId: 10, title: "Delhivery Air", amount: "151.72", etaHours: 72 });
-    const payment = await createOrder(request({ ...checkout, attemptId, courierId: 10, deliveryQuoteToken: quote.deliveryQuoteToken }));
+    const payment = await createOrder(request({ ...checkout, attemptId, deliverySpeed: "prime", deliveryQuoteToken: quote.deliveryQuoteToken }));
     expect(payment.status).toBe(200);
     expect(draftInputs[0]?.shippingLine).toEqual({ title: "Delhivery Air", priceWithCurrency: { amount: "151.72", currencyCode: "INR" } });
     expect(JSON.parse(draftInputs[0]!.metafields[0]!.value)).toMatchObject({ shiprocketCourierId: 10 });
   });
 
-  it("rejects a quote token used with a different delivery partner", async () => {
+  it("rejects a quote token used with a different delivery speed", async () => {
     const quote = await (await getDelivery(request(checkout))).json();
-    const payment = await createOrder(request({ ...checkout, attemptId, courierId: 10, deliveryQuoteToken: quote.deliveryQuoteToken }));
+    const payment = await createOrder(request({ ...checkout, attemptId, deliverySpeed: "prime", deliveryQuoteToken: quote.deliveryQuoteToken }));
     expect(payment.status).toBe(409);
     expect(draftInputs).toHaveLength(0);
   });
 
-  it("refuses a delivery partner that is not offered for the address", async () => {
-    const response = await getDelivery(request({ ...checkout, courierId: 999 }));
+  it("does not offer Prime at the four-day boundary and refuses a Prime selection", async () => {
+    primeEta = 96;
+    const quote = await (await getDelivery(request(checkout))).json();
+    expect(quote.deliveryOptions).toEqual([
+      expect.objectContaining({ speed: "standard", rate: expect.any(Object) }),
+      expect.objectContaining({ speed: "prime", rate: null }),
+    ]);
+    const response = await getDelivery(request({ ...checkout, deliverySpeed: "prime" }));
     expect(response.status).toBe(409);
+  });
+
+  it("rejects delivery speeds outside Standard and Prime", async () => {
+    const response = await getDelivery(request({ ...checkout, deliverySpeed: "express" }));
+    expect(response.status).toBe(400);
   });
 
   it("rejects a changed carrier rate before creating a draft or opening Cashfree", async () => {
     const quote = await (await getDelivery(request(checkout))).json();
     rate = 141.72;
-    const payment = await createOrder(request({ ...checkout, attemptId, deliveryQuoteToken: quote.deliveryQuoteToken }));
+    const payment = await createOrder(request({ ...checkout, attemptId, deliverySpeed: "standard", deliveryQuoteToken: quote.deliveryQuoteToken }));
     expect(payment.status).toBe(409);
     expect(draftInputs).toHaveLength(0);
     expect(mocks.createCashfreeOrder).not.toHaveBeenCalled();

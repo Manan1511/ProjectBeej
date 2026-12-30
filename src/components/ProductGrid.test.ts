@@ -53,6 +53,16 @@ describe("product grid presentation", () => {
     expect(markup).not.toContain("Description that is not shown");
   });
 
+  it("shows a Sold out badge and disabled action for Cream & Onion", () => {
+    const creamAndOnion = { ...product, handle: "cream-onion", title: "Cream & Onion", availableForSale: false, variants: [{ ...product.variants[0]!, availableForSale: false }] };
+    const markup = renderToStaticMarkup(createElement(ProductGrid, { products: [creamAndOnion], listName: "Home featured" }));
+
+    expect(markup).toContain("product-sold-out-badge");
+    expect(markup).toContain("Sold out</span>");
+    expect(markup).toMatch(/aria-label="Cream &amp; Onion is sold out"[^>]*disabled="">SOLD OUT<\/button>/);
+    expect(markup).not.toContain("Bestseller");
+  });
+
   it("keeps preview products visually close to the reference without implying checkout is active", () => {
     const previewProduct = { ...product, preview: true, availableForSale: false, variants: [{ ...product.variants[0], availableForSale: false }] };
     const markup = renderToStaticMarkup(createElement(ProductGrid, { products: [previewProduct], listName: "Home featured" }));

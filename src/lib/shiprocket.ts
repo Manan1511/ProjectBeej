@@ -74,6 +74,12 @@ type Courier = {
 
 export type ShiprocketParcel = { weightKg: number; lengthCm: number; widthCm: number; heightCm: number };
 export type ShiprocketRate = { courierId: number; title: string; amount: string; etaHours: number };
+export type ShiprocketDeliverySpeed = "standard" | "prime";
+export type ShiprocketDeliveryOption = {
+  speed: ShiprocketDeliverySpeed;
+  title: string;
+  rate: ShiprocketRate | null;
+};
 
 // Shiprocket returns places as "DELHI", "surat" or "Gujarat" depending on the record.
 function tidyPlaceName(value: string) {
@@ -123,10 +129,7 @@ function positiveNumber(value: unknown): number {
   return Number.isFinite(number) && number > 0 ? number : 0;
 }
 
-// The preselected courier is the cheapest one that delivers within this many hours (the fastest if none can).
-const DEFAULT_MAX_DELIVERY_HOURS = 96;
-
-export type ShiprocketQuote = { rates: ShiprocketRate[]; defaultCourierId: number };
+export type ShiprocketQuote = { rates: ShiprocketRate[] };
 
 export async function quoteShiprocketRates(pin: string, parcel: ShiprocketParcel): Promise<ShiprocketQuote> {
   const config = getShiprocketConfig();
@@ -150,12 +153,9 @@ export async function quoteShiprocketRates(pin: string, parcel: ShiprocketParcel
     return [{ courierId, title, paise, etaHours }];
   }).sort((a, b) => a.paise - b.paise || a.etaHours - b.etaHours || a.courierId - b.courierId);
 
-  const fastest = rates.reduce<(typeof rates)[number] | undefined>((best, rate) => (!best || rate.etaHours < best.etaHours ? rate : best), undefined);
-  const preselected = rates.find((rate) => rate.etaHours <= DEFAULT_MAX_DELIVERY_HOURS) ?? fastest;
-  if (!preselected) throw new ShiprocketError("No delivery quote is available for this order. Try again shortly.", 502);
+  if (!rates.length) throw new ShiprocketError("No delivery quote is available for this order. Try again shortly.", 502);
   return {
     rates: rates.map((rate) => ({ courierId: rate.courierId, title: rate.title, amount: (rate.paise / 100).toFixed(2), etaHours: rate.etaHours })),
-    defaultCourierId: preselected.courierId,
   };
 }
 

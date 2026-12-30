@@ -43,6 +43,7 @@ function ProductCard({ product, listName, index, cartSnapshot, shopPresentation 
   const image = product.images[0];
   const firstAvailable = product.variants.find((variant) => variant.availableForSale);
   const ready = !previewMode && !product.preview && product.availableForSale && firstAvailable;
+  const soldOut = !previewMode && !product.preview && (!product.availableForSale || !firstAvailable);
   const quantity = cartSnapshot.cart?.lines.find((line) => line.merchandise.id === firstAvailable?.id)?.quantity || 0;
   const totalQuantity = cartSnapshot.cart?.totalQuantity || 0;
   const isHomeFeatured = listName === "Home featured";
@@ -69,7 +70,7 @@ function ProductCard({ product, listName, index, cartSnapshot, shopPresentation 
         {image ? <Image className="product-photo" src={image.url} alt={image.alt} fill sizes="(max-width: 760px) 50vw, 25vw" /> : null}
         {hoverImage && renderHoverImage ? <Image className="product-hover-photo" src={hoverImage.url} alt="" fill sizes="(max-width: 760px) 50vw, 25vw" /> : null}
         {!isEditorialCard ? <span className="product-player">{skin.player}</span> : null}
-        {homeBadge ? <span className="home-product-badge">{homeBadge}</span> : null}
+        {soldOut ? <span className="product-sold-out-badge" role="status">Sold out</span> : homeBadge ? <span className="home-product-badge">{homeBadge}</span> : null}
         {product.preview && !isEditorialCard ? <span className="draft-price-flag">Preview</span> : null}
       </Link>
       <div className="product-card-copy">
@@ -89,7 +90,7 @@ function ProductCard({ product, listName, index, cartSnapshot, shopPresentation 
             <button type="button" onClick={() => changeCartQuantity(-1)} aria-label={`Decrease ${product.title} quantity`}>−</button>
             <span aria-live="polite">{quantity}</span>
             <button type="button" onClick={() => changeCartQuantity(1)} disabled={quantity >= 10 || totalQuantity >= 10} aria-label={`Increase ${product.title} quantity`}>+</button>
-          </div> : ready ? <button className="card-add-button" type="button" aria-label={`Add ${product.title} to bag`} onClick={() => changeCartQuantity(1)}>{isEditorialCard ? "ADD" : "Add to bag +"}</button> : isEditorialCard ? <button className="card-add-button" type="button" aria-label={`Add ${product.title} ${product.preview ? "once products are published" : "when available"}`} disabled>ADD</button> : <span className="unavailable-note">{product.preview ? "Setup preview" : "Coming soon"}</span>}
+          </div> : ready ? <button className="card-add-button" type="button" aria-label={`Add ${product.title} to bag`} onClick={() => changeCartQuantity(1)}>{isEditorialCard ? "ADD" : "Add to bag +"}</button> : isEditorialCard ? <button className="card-add-button" type="button" aria-label={soldOut ? `${product.title} is sold out` : `Add ${product.title} once products are published`} disabled>{soldOut ? "SOLD OUT" : "ADD"}</button> : <span className="unavailable-note">{soldOut ? "Sold out" : "Setup preview"}</span>}
         </div>
         <p className="card-status" role="status">{status}</p>
       </div>

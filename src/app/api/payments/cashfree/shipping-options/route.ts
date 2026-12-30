@@ -6,7 +6,7 @@ import { getShopifyCart, getShopifyDeliveryOptions, selectShopifyDeliveryOptions
 import { allowIpRequest } from "@/lib/ip-rate-limit";
 import { requestBuyerIp } from "@/lib/request-ip";
 import { calculateCashfreeShiprocketTotal } from "@/lib/cashfree-shopify";
-import { getCheckoutShiprocketQuote, selectShiprocketRate, shiprocketCheckoutEnabled, shiprocketQuoteToken } from "@/lib/shiprocket-checkout";
+import { getCheckoutShiprocketQuote, selectShiprocketRate, shiprocketCheckoutEnabled, shiprocketDeliveryOptions, shiprocketQuoteToken } from "@/lib/shiprocket-checkout";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);
     const parsed = cashfreeShippingOptionsSchema.safeParse(body.value);
     if (!parsed.success) return json(checkoutValidationErrors(parsed.error.issues), 400);
-    const { source, buyer, address, deliverySelections, courierId } = parsed.data;
+    const { source, buyer, address, deliverySelections, deliverySpeed } = parsed.data;
     const cartId = source === "buy-now" ? await readStoredBuyNowCartId() : await readStoredCartId();
     if (!cartId) return json({ error: "Your bag is empty. Add your snacks again to continue." }, 409);
 
@@ -42,11 +42,13 @@ export async function POST(request: NextRequest) {
 
     if (shiprocketCheckoutEnabled()) {
       const quote = await getCheckoutShiprocketQuote(cart, shopifyAddress.zip);
-      const shipping = selectShiprocketRate(quote, courierId);
+      const selectedSpeed = deliverySpeed ?? "standard";
+      const shipping = selectShiprocketRate(quote, selectedSpeed);
       const details = { cart, address: shopifyAddress, buyer };
       const total = await calculateCashfreeShiprocketTotal(details, shipping);
       return json({
-        carriers: quote.rates,
+        deliveryOptions: shiprocketDeliveryOptions(quote),
+        deliverySpeed: selectedSpeed,
         carrier: shipping,
         total: { amount: total.toFixed(2), currencyCode: "INR" },
         deliveryQuoteToken: shiprocketQuoteToken({ ...details, shipping }, total, config.sessionSecret),

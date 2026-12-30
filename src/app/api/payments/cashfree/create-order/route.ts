@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     if (!body.ok) return json({ error: body.status === 413 ? "Checkout details are too large." : "Enter valid checkout details." }, body.status);
     const parsed = cashfreeCreateOrderSchema.safeParse(body.value);
     if (!parsed.success) return json(checkoutValidationErrors(parsed.error.issues), 400);
-    const { source, buyer, address, deliverySelections, deliveryQuoteToken, courierId, attemptId } = parsed.data;
+    const { source, buyer, address, deliverySelections, deliveryQuoteToken, deliverySpeed, attemptId } = parsed.data;
     const useCarrierRates = shiprocketCheckoutEnabled();
     if (useCarrierRates ? !deliveryQuoteToken : !deliverySelections) return json({ error: "Check delivery again before paying." }, 409);
     const cartId = source === "buy-now" ? await readStoredBuyNowCartId() : await readStoredCartId();
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
       let draftDelivery: DraftDelivery;
       if (deliveryQuoteToken) {
         const shiprocketQuote = await getCheckoutShiprocketQuote(currentCart, shopifyAddress.zip);
-        const shipping = selectShiprocketRate(shiprocketQuote, courierId);
+        const shipping = selectShiprocketRate(shiprocketQuote, deliverySpeed ?? "standard");
         const expectedTotal = readShiprocketQuoteTotal({ cart: currentCart, address: shopifyAddress, buyer, shipping }, deliveryQuoteToken, config.sessionSecret);
         draftDelivery = { carrierShipping: shipping, parcel: shiprocketQuote.parcel, expectedTotal };
       } else {

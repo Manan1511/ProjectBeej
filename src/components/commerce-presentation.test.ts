@@ -84,7 +84,7 @@ describe("commerce presentation preserves Shopify purchase safeguards", () => {
 
   it("keeps both purchase actions disabled when the Shopify variant is unavailable", () => {
     const markup = renderToStaticMarkup(createElement(ProductDetail, {
-      product: product(false, false),
+      product: { ...product(false, false), handle: "cream-onion", title: "Cream & Onion" },
       faqs: [],
       reviews: [],
     }));
@@ -93,7 +93,9 @@ describe("commerce presentation preserves Shopify purchase safeguards", () => {
 
     expect(addButton).toContain("disabled");
     expect(buyButton).toContain("disabled");
-    expect(markup).toContain("Currently unavailable");
+    expect(markup).toContain("product-detail-sold-out-badge");
+    expect(markup).toContain("Sold out");
+    expect(markup).not.toContain("Currently unavailable");
   });
 
   it("does not offer card purchase buttons for preview or unavailable products", () => {
@@ -103,7 +105,7 @@ describe("commerce presentation preserves Shopify purchase safeguards", () => {
     }));
 
     expect(markup).toContain("Setup preview");
-    expect(markup).toContain("Coming soon");
+    expect(markup).toContain("Sold out");
     expect(markup).not.toContain("card-add-button");
     expect(markup).not.toContain("Add to bag +");
   });

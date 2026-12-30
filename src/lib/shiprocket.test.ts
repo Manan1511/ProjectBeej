@@ -108,11 +108,10 @@ describe("shiprocket courier choice", () => {
     vi.unstubAllGlobals();
   });
 
-  it("lists every courier cheapest first and preselects the cheapest one that delivers within four days", async () => {
+  it("lists every valid courier cheapest first for checkout delivery choices", async () => {
     fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(rateReply({ id: 1, rate: 489.24, days: 2 }, { id: 2, rate: 240.5, days: 4 }, { id: 3, rate: 120, days: 6 }));
     const { quoteShiprocketRates } = await load();
     await expect(quoteShiprocketRates("400001", parcel)).resolves.toEqual({
-      defaultCourierId: 2,
       rates: [
         { courierId: 3, title: "Courier 3", amount: "120.00", etaHours: 144 },
         { courierId: 2, title: "Courier 2", amount: "240.50", etaHours: 96 },
@@ -121,9 +120,14 @@ describe("shiprocket courier choice", () => {
     });
   });
 
-  it("preselects the fastest courier when none delivers within four days", async () => {
+  it("returns valid rates even when no courier delivers within four days", async () => {
     fetchMock.mockResolvedValueOnce(reply({ token: "tok" })).mockResolvedValueOnce(rateReply({ id: 4, rate: 100, days: 7 }, { id: 5, rate: 300, days: 5 }));
     const { quoteShiprocketRates } = await load();
-    await expect(quoteShiprocketRates("781008", parcel)).resolves.toMatchObject({ defaultCourierId: 5 });
+    await expect(quoteShiprocketRates("781008", parcel)).resolves.toMatchObject({
+      rates: [
+        { courierId: 4, amount: "100.00", etaHours: 168 },
+        { courierId: 5, amount: "300.00", etaHours: 120 },
+      ],
+    });
   });
 });
