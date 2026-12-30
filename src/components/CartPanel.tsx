@@ -96,7 +96,7 @@ export function CartPanel({ cashfreeCheckoutEnabled = false, cashfreeCheckoutUna
 
   const content = !cart || cart.totalQuantity === 0 ? (
     <div className="empty-cart artifact-cart-empty">
-      <Image src="/assets/squad-runner-hq.png" alt="" width={120} height={120} loading="eager" preload />
+      <Image src="/assets/himalayan-salt-pepper-mascot.png" alt="" width={120} height={120} loading="eager" preload />
       <h2>Your bag is empty</h2>
       <p>Every great habit starts with a single seed.</p>
       <Link href="/shop" className="button button-dark">START SHOPPING</Link>

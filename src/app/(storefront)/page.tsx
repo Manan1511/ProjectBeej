@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 const squad = [
   { image: "squad-lifter-hq.png", name: "The Lifter", flavour: "Peri Peri", tagline: "For when you need a kick.", handle: "peri-peri", tone: "peri" },
   { image: "squad-skater-hq.png", name: "The Skater", flavour: "Cheese", tagline: "For cruising through the afternoon.", handle: "cheese", tone: "cheese" },
-  { image: "squad-runner-hq.png", name: "The Striker", flavour: "Himalayan Salt & Pepper", tagline: "For the classic play, every time.", handle: "himalayan-salt-pepper", tone: "salt-pepper" },
+  { image: "himalayan-salt-pepper-mascot.png", name: "The Striker", flavour: "Himalayan Salt & Pepper", tagline: "For the classic play, every time.", handle: "himalayan-salt-pepper", tone: "salt-pepper" },
   { image: "squad-pickleball-hq.png", name: "The Smasher", flavour: "Pudina", tagline: "For a fresh rally between meetings.", handle: "pudina", tone: "pudina" },
 ];
 
